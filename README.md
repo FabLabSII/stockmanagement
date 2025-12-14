@@ -19,3 +19,4 @@ View your app in AI Studio: https://ai.studio/apps/drive/1lrNg4qg0s3MIEBJ2yOxxA_
 3. Run the app:
    `npm run dev`
 # stockmanagement
+# stockmanagement
