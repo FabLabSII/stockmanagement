@@ -48,43 +48,84 @@ const App: React.FC = () => {
 
   // --- AUTHENTIFICATION EFFECT ---
   useEffect(() => {
-    const checkAuth = async () => {
-      setAuthLoading(true);
+    let subscription: { unsubscribe: () => void } | null = null;
 
-      // 1. Mode Supabase : Vérifier la session
-      if (settings.mode === 'supabase' && settings.supabaseUrl && settings.supabaseKey) {
-        try {
-          const supabase = createClient(settings.supabaseUrl, settings.supabaseKey);
-          const { data: { session } } = await supabase.auth.getSession();
-          
-          if (session?.user?.email) {
-             // Si connecté via Supabase, on cherche le membre correspondant dans l'équipe
-             // Note: teamMembers est chargé via useDataProvider. S'il n'est pas encore prêt, cela peut poser souci.
-             // Dans une vraie app, on ferait un fetch spécifique ici.
-             // Pour l'instant, on attend que useDataProvider charge (isLoading dans le render).
-             const member = teamMembers.find(m => m.email.toLowerCase() === session.user.email?.toLowerCase());
-             if (member) {
-               setCurrentUser(member);
-             } else {
-               // Utilisateur authentifié mais pas dans la liste 'team'
-               console.warn("Utilisateur connecté mais non trouvé dans l'équipe FabLab");
-             }
+    const initAuth = async () => {
+      // Si Supabase n'est pas configuré, on arrête le chargement de l'auth pour afficher le LoginScreen (qui affichera le form de config)
+      if (!settings.supabaseUrl || !settings.supabaseKey || settings.supabaseUrl.includes("VOTRE_URL")) {
+          setAuthLoading(false);
+          return;
+      }
+
+      try {
+        const supabase = createClient(settings.supabaseUrl, settings.supabaseKey);
+
+        // Fonction de résolution de l'utilisateur
+        const resolveUser = (sessionUser: any) => {
+          if (sessionUser?.email) {
+              const email = sessionUser.email.toLowerCase();
+              
+              // Définition explicite des Super Admins et de leurs noms d'affichage
+              // Cela garantit que même si la DB est vide, ces utilisateurs ont accès avec les bonnes identités.
+              const superAdminMap: Record<string, string> = {
+                  'amirf.feiz@gmail.com': 'Farid Feiz',
+                  'f.moutki@gmail.com': 'Fahd Moutki'
+              };
+              
+              const isSuperAdmin = Object.keys(superAdminMap).includes(email);
+
+              // 1. Logique Spéciale Super Admin (Fallback pour bootstrap)
+              if (isSuperAdmin) {
+                // On essaie de trouver le membre dans la DB pour avoir les données à jour
+                // Sinon on utilise les données "en dur" pour permettre l'initialisation
+                const adminMember = teamMembers.find(m => m.email?.toLowerCase() === email) || {
+                    id: 'admin-' + email.split('@')[0].replace('.', ''),
+                    name: superAdminMap[email],
+                    email: email,
+                    role: 'Admin',
+                    canManageStock: true,
+                    avatarColor: email.includes('feiz') ? 'bg-blue-600' : 'bg-indigo-600'
+                };
+                setCurrentUser(adminMember as TeamMember);
+              } 
+              // 2. Utilisateur standard
+              else {
+                const member = teamMembers.find(m => m.email?.toLowerCase() === email);
+                if (member) {
+                  setCurrentUser(member);
+                } else {
+                  console.warn("Utilisateur connecté mais non trouvé dans l'équipe FabLab");
+                  setCurrentUser(null); 
+                }
+              }
+          } else {
+              setCurrentUser(null);
           }
-        } catch (e) {
-          console.error("Auth check failed", e);
-        }
-      } 
-      // 2. Mode Local : Pas de persistance de session "complexe" ici, on reste déconnecté au refresh pour sécurité
-      // ou on pourrait utiliser localStorage pour se souvenir du dernier utilisateur.
-      // Pour l'instant, on force la reconnexion au refresh pour plus de sécurité ("Seul lui voit son profil").
-      
-      setAuthLoading(false);
+          setAuthLoading(false);
+        };
+
+        // A. Vérifier la session existante
+        const { data: { session } } = await supabase.auth.getSession();
+        resolveUser(session?.user);
+
+        // B. Écouter les changements d'état
+        const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+            resolveUser(session?.user);
+        });
+        subscription = data.subscription;
+
+      } catch (e) {
+        console.error("Auth check failed", e);
+        setAuthLoading(false);
+      }
     };
 
-    if (!isLoading) {
-        checkAuth();
-    }
-  }, [settings.mode, settings.supabaseUrl, settings.supabaseKey, teamMembers, isLoading]);
+    initAuth();
+
+    return () => {
+      if (subscription) subscription.unsubscribe();
+    };
+  }, [settings.supabaseUrl, settings.supabaseKey, teamMembers]);
 
 
   const handleLoginSuccess = (member: TeamMember) => {
@@ -92,7 +133,7 @@ const App: React.FC = () => {
   };
 
   const handleLogout = async () => {
-    if (settings.mode === 'supabase' && settings.supabaseUrl && settings.supabaseKey) {
+    if (settings.supabaseUrl && settings.supabaseKey) {
         const supabase = createClient(settings.supabaseUrl, settings.supabaseKey);
         await supabase.auth.signOut();
     }
@@ -108,7 +149,7 @@ const App: React.FC = () => {
     isDestructive: true
   });
 
-  // --- LOGIQUE INVENTAIRE ---
+  // --- LOGIQUE METIER INVENTAIRE / MACHINE / ETC ---
   const createHistoryEntry = (type: StockMovementType, change: number, remaining: number, user: string): StockHistoryEntry => ({
     id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
     date: new Date().toISOString(),
@@ -141,7 +182,6 @@ const App: React.FC = () => {
     setItems([newItem, ...items]);
   };
 
-  // --- LOGIQUE MACHINES ---
   const handleAddMachine = (newMachine: Omit<Machine, 'id'>) => {
       const m: Machine = { ...newMachine, id: 'm' + Date.now().toString() };
       setMachines([...machines, m]);
@@ -164,14 +204,8 @@ const App: React.FC = () => {
       setCurrentView('maintenance');
   };
 
-  // --- LOGIQUE MAINTENANCE ---
   const handleAddTicket = (t: Omit<MaintenanceTicket, 'id' | 'dateCreated' | 'status'>) => {
-      const newTicket: MaintenanceTicket = {
-          ...t,
-          id: 'mt' + Date.now(),
-          dateCreated: new Date().toISOString(),
-          status: 'Open'
-      };
+      const newTicket: MaintenanceTicket = { ...t, id: 'mt' + Date.now(), dateCreated: new Date().toISOString(), status: 'Open' };
       setMaintenanceTickets([newTicket, ...maintenanceTickets]);
       const updatedMachines = machines.map(m => m.id === t.machineId ? { ...m, status: MachineStatus.MAINTENANCE_REQ } : m);
       setMachines(updatedMachines);
@@ -183,20 +217,14 @@ const App: React.FC = () => {
       if (updates.status === 'Done') {
           const ticket = maintenanceTickets.find(t => t.id === id);
           if (ticket) {
-              const updatedMachines = machines.map(m => 
-                  m.id === ticket.machineId 
-                      ? { ...m, status: MachineStatus.OPERATIONAL } 
-                      : m
-              );
+              const updatedMachines = machines.map(m => m.id === ticket.machineId ? { ...m, status: MachineStatus.OPERATIONAL } : m);
               setMachines(updatedMachines);
           }
       }
   };
 
-  // --- LOGIQUE EQUIPE ---
   const handleAddMember = (m: Omit<TeamMember, 'id'>) => setTeamMembers([...teamMembers, { ...m, id: 'u' + Date.now() }]);
   const handleUpdateMember = (id: string, upd: Partial<TeamMember>) => setTeamMembers(teamMembers.map(m => m.id === id ? { ...m, ...upd } : m));
-  
   const handleUpdateMemberDetails = (updatedMember: TeamMember) => {
       const newMembers = teamMembers.map(m => m.id === updatedMember.id ? updatedMember : m);
       setTeamMembers(newMembers);
@@ -210,7 +238,7 @@ const App: React.FC = () => {
   };
 
   // --- RENDER ---
-  if (isLoading || (authLoading && !currentUser && settings.mode === 'supabase')) {
+  if (isLoading || authLoading) {
       return <div className="min-h-screen flex items-center justify-center bg-slate-50"><Loader2 className="animate-spin w-10 h-10 text-indigo-600" /></div>;
   }
 
@@ -223,6 +251,7 @@ const App: React.FC = () => {
                 teamMembers={teamMembers}
                 onLoginSuccess={handleLoginSuccess}
                 onOpenSettings={() => setIsSettingsModalOpen(true)}
+                onSaveSettings={updateSettings}
             />
              <SettingsModal 
                 isOpen={isSettingsModalOpen} 
@@ -318,38 +347,12 @@ const App: React.FC = () => {
 
       {/* Modals */}
       <AddItemModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} onAdd={handleAddItem} />
-      
-      <EditItemModal 
-        isOpen={!!editingItem} 
-        item={editingItem} 
-        onClose={() => setEditingItem(null)} 
-        onSave={handleUpdateItemDetails} 
-      />
-
-      <EditMachineModal
-        isOpen={!!editingMachine}
-        machine={editingMachine}
-        onClose={() => setEditingMachine(null)}
-        onSave={handleUpdateMachineDetails}
-      />
-
-      <EditMemberModal
-        isOpen={!!editingMember}
-        member={editingMember}
-        onClose={() => setEditingMember(null)}
-        onSave={handleUpdateMemberDetails}
-      />
-
+      <EditItemModal isOpen={!!editingItem} item={editingItem} onClose={() => setEditingItem(null)} onSave={handleUpdateItemDetails} />
+      <EditMachineModal isOpen={!!editingMachine} machine={editingMachine} onClose={() => setEditingMachine(null)} onSave={handleUpdateMachineDetails} />
+      <EditMemberModal isOpen={!!editingMember} member={editingMember} onClose={() => setEditingMember(null)} onSave={handleUpdateMemberDetails} />
       <ItemHistoryModal isOpen={!!historyItem} item={historyItem} onClose={() => setHistoryItem(null)} />
       <ConfirmModal isOpen={confirmModal.isOpen} title={confirmModal.title} message={confirmModal.message} onConfirm={confirmModal.onConfirm} onClose={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))} isDestructive={confirmModal.isDestructive} />
-      <SettingsModal 
-        isOpen={isSettingsModalOpen} 
-        onClose={() => setIsSettingsModalOpen(false)} 
-        settings={settings} 
-        onSave={updateSettings} 
-        onUpload={uploadLocalData}
-        onDownload={downloadCloudData}
-      />
+      <SettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} settings={settings} onSave={updateSettings} onUpload={uploadLocalData} onDownload={downloadCloudData} />
     </div>
   );
 };

@@ -108,17 +108,25 @@ export const INITIAL_MAINTENANCE: MaintenanceTicket[] = [
     status: 'Open',
     type: MaintenanceType.PREVENTIVE,
     description: 'Remplacement du filtre charbon et nettoyage des miroirs.',
-    assignedToId: 'u1'
+    assignedToId: 'admin_fahd'
   }
 ];
 
 export const INITIAL_TEAM: TeamMember[] = [
   {
-    id: 'u1',
-    name: 'Fab Admin',
-    email: 'admin@fablab.com',
+    id: 'admin_farid',
+    name: 'Farid Feiz',
+    email: 'amirf.feiz@gmail.com',
     role: 'Admin',
     canManageStock: true,
-    avatarColor: 'bg-indigo-500'
+    avatarColor: 'bg-blue-600'
+  },
+  {
+    id: 'admin_fahd',
+    name: 'Fahd Moutki',
+    email: 'f.moutki@gmail.com',
+    role: 'Admin',
+    canManageStock: true,
+    avatarColor: 'bg-indigo-600'
   }
 ];
