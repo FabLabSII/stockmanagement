@@ -40,12 +40,17 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
         reply_to: currentUser.email
     };
 
+    console.log("EMAILJS publicKey (settings):", settings?.emailjsPublicKey);
+    console.log("EMAILJS publicKey (env):", import.meta.env.VITE_EMAILJS_PUBLIC_KEY);
+    console.log("EMAILJS serviceId:", settings?.emailjsServiceId);
+    console.log("EMAILJS templateId:", settings?.emailjsTemplateId);
+
     return emailjs.send(
         settings.emailjsServiceId,
         settings.emailjsTemplateId,
         templateParams,
-        { publicKey: settings.emailjsPublicKey }
-    );
+        { publicKey: import.meta.env.VITE_EMAILJS_PUBLIC_KEY }
+    )
   };
 
   const handleResend = async (member: TeamMember) => {
