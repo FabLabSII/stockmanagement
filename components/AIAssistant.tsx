@@ -1,3 +1,4 @@
+
 import React, { useState, useRef, useEffect } from 'react';
 import { InventoryItem } from '../types';
 import { getFabLabAdvice } from '../services/geminiService';
@@ -57,7 +58,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ inventory }) => {
         </div>
         <div>
             <h2 className="font-bold text-slate-800">FabAssistant</h2>
-            <p className="text-xs text-slate-500">Propulsé par Gemini 2.5 Flash</p>
+            <p className="text-xs text-slate-500">Propulsé par Gemini 3 Flash</p>
         </div>
       </div>
 

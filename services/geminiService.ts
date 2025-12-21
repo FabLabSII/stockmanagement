@@ -1,12 +1,9 @@
-
 import { GoogleGenAI, Type } from "@google/genai";
 import { InventoryItem, Category, FabLabLocation } from '../types';
 
-const API_KEY = process.env.API_KEY || '';
-const ai = new GoogleGenAI({ apiKey: API_KEY });
-
 export const analyzeItemText = async (text: string): Promise<any> => {
-  if (!API_KEY) throw new Error("API Key manquante");
+  if (!process.env.API_KEY) throw new Error("API Key Gemini manquante.");
+  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
   try {
     const locations = Object.values(FabLabLocation).join(', ');
@@ -39,20 +36,21 @@ export const analyzeItemText = async (text: string): Promise<any> => {
 
     return JSON.parse(response.text || '{}');
   } catch (error) {
-    console.error("Erreur Gemini:", error);
+    console.error("Erreur Gemini Analysis:", error);
     throw error;
   }
 };
 
 export const getFabLabAdvice = async (query: string, inventory: InventoryItem[]): Promise<string> => {
-    if (!API_KEY) return "Veuillez configurer votre clé API pour utiliser l'assistant.";
+    if (!process.env.API_KEY) return "Veuillez configurer votre clé API Gemini.";
+    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
     try {
         const inventoryContext = inventory.map(i => 
             `- ${i.name} (Qté: ${i.quantity}, Emplacement: ${i.location})`
         ).join('\n');
 
-        const prompt = `Tu es l'assistant expert du FabLab.
+        const prompt = `Tu es l'assistant expert du FabLab SII.
         Inventaire actuel :
         ${inventoryContext}
 

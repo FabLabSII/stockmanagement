@@ -1,26 +1,38 @@
+
 import React from 'react';
-import { InventoryItem, Category } from '../types';
+import { InventoryItem, Category, Machine } from '../types';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis } from 'recharts';
-import { Package, AlertOctagon, TrendingUp, DollarSign, CheckCircle } from 'lucide-react';
+import { Package, AlertOctagon, TrendingUp, DollarSign, CheckCircle, Printer } from 'lucide-react';
 
 interface DashboardProps {
   items: InventoryItem[];
+  machines: Machine[];
 }
 
-const COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f59e0b', '#10b981', '#3b82f6'];
+const COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f59e0b', '#10b981', '#3b82f6', '#94a3b8'];
 
-const Dashboard: React.FC<DashboardProps> = ({ items }) => {
+const Dashboard: React.FC<DashboardProps> = ({ items, machines }) => {
   const stats = {
     totalItems: items.reduce((acc, item) => acc + item.quantity, 0),
     totalRefs: items.length,
     lowStock: items.filter(i => i.quantity <= i.minQuantity).length,
     totalValue: items.reduce((acc, item) => acc + (item.quantity * (item.pricePerUnit || 0)), 0),
+    totalMachines: machines.length
   };
 
-  const categoryData = Object.values(Category).map(cat => ({
-    name: cat,
+  // Fix: Explicitly type categoryData to allow string names, so 'Machines' can be added even though it's not in the Category enum.
+  const categoryData: { name: string; value: number }[] = Object.values(Category).map(cat => ({
+    name: cat as string,
     value: items.filter(i => i.category === cat).length
   })).filter(d => d.value > 0);
+
+  // Add machines to the chart data
+  if (machines.length > 0) {
+    categoryData.push({
+      name: 'Machines',
+      value: machines.length
+    });
+  }
 
   const lowStockItems = items.filter(i => i.quantity <= i.minQuantity).slice(0, 5);
 
@@ -59,11 +71,11 @@ const Dashboard: React.FC<DashboardProps> = ({ items }) => {
 
         <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 flex items-center space-x-4">
           <div className="p-3 bg-blue-50 text-blue-600 rounded-lg">
-            <TrendingUp className="w-6 h-6" />
+            <Printer className="w-6 h-6" />
           </div>
           <div>
-            <p className="text-sm font-medium text-slate-500">Articles Totaux</p>
-            <p className="text-2xl font-bold text-slate-800">{stats.totalItems}</p>
+            <p className="text-sm font-medium text-slate-500">Parc Machines</p>
+            <p className="text-2xl font-bold text-slate-800">{stats.totalMachines}</p>
           </div>
         </div>
       </div>
