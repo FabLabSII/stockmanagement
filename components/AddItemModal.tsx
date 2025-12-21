@@ -1,5 +1,6 @@
+
 import React, { useState } from 'react';
-import { InventoryItem, Category } from '../types';
+import { InventoryItem, Category, FabLabLocation } from '../types';
 import { analyzeItemText } from '../services/geminiService';
 import { X, Sparkles, Loader2 } from 'lucide-react';
 
@@ -19,7 +20,7 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd }) =
     category: Category.OTHER,
     quantity: 1,
     minQuantity: 5,
-    location: '',
+    location: FabLabLocation.RESERVE as string,
     pricePerUnit: 0
   });
 
@@ -38,7 +39,7 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd }) =
           category: (result.category as Category) || Category.OTHER,
           quantity: result.suggestedQuantity || 1,
           minQuantity: result.suggestedMinQuantity || 5,
-          location: result.locationSuggestion || 'Zone de réception',
+          location: result.locationSuggestion || FabLabLocation.RESERVE,
           pricePerUnit: result.estimatedPrice || 0
         });
       }
@@ -54,14 +55,13 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd }) =
     e.preventDefault();
     onAdd(formData);
     onClose();
-    // Reset form
     setFormData({
         name: '',
         description: '',
         category: Category.OTHER,
         quantity: 1,
         minQuantity: 5,
-        location: '',
+        location: FabLabLocation.RESERVE,
         pricePerUnit: 0
     });
     setSmartInput('');
@@ -78,8 +78,6 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd }) =
         </div>
 
         <div className="p-6 space-y-8">
-          
-          {/* AI Section */}
           <div className="bg-gradient-to-r from-indigo-50 to-blue-50 p-5 rounded-xl border border-indigo-100">
             <div className="flex items-center gap-2 mb-3">
               <Sparkles className="w-5 h-5 text-indigo-600" />
@@ -88,7 +86,7 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd }) =
             <div className="flex gap-3">
               <input 
                 type="text" 
-                placeholder="Ex: '3 bobines de PLA Rouge pour l'imprimante 3D, étagère B'"
+                placeholder="Ex: '3 bobines de PLA Rouge pour l'imprimante 3D, Fablab SI'"
                 className="flex-1 px-4 py-2 rounded-lg border border-indigo-200 text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
                 value={smartInput}
                 onChange={(e) => setSmartInput(e.target.value)}
@@ -102,7 +100,6 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd }) =
                 {isAnalyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Analyser'}
               </button>
             </div>
-            <p className="text-xs text-indigo-400 mt-2">Décrivez simplement l'article, l'IA détectera la catégorie, la quantité et l'emplacement.</p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -166,7 +163,7 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd }) =
                 <label className="text-sm font-medium text-slate-700">Prix Unit (€)</label>
                 <input 
                   type="number" 
-                  min="0"
+                  min="0" 
                   step="0.01"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                   value={formData.pricePerUnit}
@@ -175,27 +172,23 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd }) =
               </div>
                <div className="space-y-1">
                 <label className="text-sm font-medium text-slate-700">Emplacement</label>
-                <input 
-                  type="text" 
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                <select 
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
                   value={formData.location}
                   onChange={(e) => setFormData({...formData, location: e.target.value})}
-                />
+                >
+                  {Object.values(FabLabLocation).map(loc => (
+                    <option key={loc} value={loc}>{loc}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
             <div className="pt-4 flex justify-end gap-3">
-              <button 
-                type="button" 
-                onClick={onClose}
-                className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors font-medium"
-              >
+              <button type="button" onClick={onClose} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors font-medium">
                 Annuler
               </button>
-              <button 
-                type="submit"
-                className="px-6 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium shadow-lg shadow-slate-900/20"
-              >
+              <button type="submit" className="px-6 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium shadow-lg shadow-slate-900/20">
                 Ajouter au stock
               </button>
             </div>

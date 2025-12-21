@@ -8,7 +8,13 @@ export enum Category {
   OTHER = 'Autre'
 }
 
-// Nouvelle énumération pour les statuts de stock
+export enum FabLabLocation {
+  TLE = 'Fablab Tle',
+  PREMIERE = 'Fablab 1ère',
+  SI = 'Fablab SI',
+  RESERVE = 'Réserve'
+}
+
 export enum StockStatus {
   IN_STOCK = 'En stock',
   LOW_STOCK = 'Stock faible',
@@ -45,8 +51,6 @@ export interface InventoryItem {
   history: StockHistoryEntry[];
 }
 
-// --- NOUVEAUX TYPES MACHINES & MAINTENANCE ---
-
 export enum MachineStatus {
   OPERATIONAL = 'Opérationnelle',
   MAINTENANCE_REQ = 'Maintenance Requise',
@@ -62,7 +66,7 @@ export interface Machine {
   purchaseDate?: string;
   status: MachineStatus;
   location: string;
-  image?: string; // URL optionnelle
+  image?: string;
   notes?: string;
 }
 
@@ -80,20 +84,18 @@ export interface MaintenanceTicket {
   status: 'Open' | 'In Progress' | 'Done';
   type: MaintenanceType;
   description: string;
-  assignedToId?: string; // ID du membre de l'équipe
-  performedBy?: string; // Nom pour l'affichage historique
-  partsUsed?: string; // Description textuelle des pièces
+  assignedToId?: string;
+  performedBy?: string;
+  partsUsed?: string;
   cost?: number;
   resolutionDate?: string;
   notes?: string;
 }
 
-// ---------------------------------------------
-
 export interface TeamMember {
   id: string;
   name: string;
-  email: string; // Champ rendu obligatoire
+  email: string;
   role: 'Admin' | 'Membre' | 'Stagiaire';
   canManageStock: boolean;
   avatarColor: string;
@@ -120,7 +122,6 @@ export interface AppSettings {
   mode: StorageMode;
   supabaseUrl: string;
   supabaseKey: string;
-  // EmailJS Configuration
   emailJsServiceId?: string;
   emailJsTemplateId?: string;
   emailJsPublicKey?: string;

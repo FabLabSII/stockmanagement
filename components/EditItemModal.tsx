@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { InventoryItem, Category } from '../types';
+import { InventoryItem, Category, FabLabLocation } from '../types';
 import { X, Save } from 'lucide-react';
 
 interface EditItemModalProps {
@@ -84,9 +84,8 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
                   min="0"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-slate-50"
                   value={formData.quantity}
-                  disabled // Quantity managed via movement buttons usually, but can be enabled if needed. Keeping disabled to force history tracking via main view, or enable if instant adjust needed.
-                  title="Utilisez les boutons + et - dans la liste pour ajuster le stock et créer un historique."
-                  onChange={(e) => setFormData({...formData, quantity: parseInt(e.target.value) || 0})}
+                  disabled
+                  title="Utilisez les boutons + et - dans la liste pour ajuster le stock."
                 />
               </div>
               <div className="space-y-1">
@@ -103,7 +102,7 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
                 <label className="text-sm font-medium text-slate-700">Prix Unit (€)</label>
                 <input 
                   type="number" 
-                  min="0"
+                  min="0" 
                   step="0.01"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                   value={formData.pricePerUnit}
@@ -112,29 +111,25 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
               </div>
                <div className="space-y-1">
                 <label className="text-sm font-medium text-slate-700">Emplacement</label>
-                <input 
-                  type="text" 
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
-                  value={formData.location || ''}
+                <select 
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
+                  value={formData.location}
                   onChange={(e) => setFormData({...formData, location: e.target.value})}
-                />
+                >
+                  {Object.values(FabLabLocation).map(loc => (
+                    <option key={loc} value={loc}>{loc}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
             <div className="pt-4 flex justify-end gap-3 border-t border-slate-100 mt-6">
-              <button 
-                type="button" 
-                onClick={onClose}
-                className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors font-medium"
-              >
+              <button type="button" onClick={onClose} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors font-medium">
                 Annuler
               </button>
-              <button 
-                type="submit"
-                className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors font-medium shadow-lg shadow-indigo-900/20 flex items-center gap-2"
-              >
+              <button type="submit" className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors font-medium shadow-lg shadow-indigo-900/20 flex items-center gap-2">
                 <Save className="w-4 h-4" />
-                Enregistrer les modifications
+                Enregistrer
               </button>
             </div>
           </form>

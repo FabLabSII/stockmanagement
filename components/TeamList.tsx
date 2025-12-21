@@ -41,7 +41,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
 
     onAddMember(newMember);
 
-    // L'email étant maintenant obligatoire, on tente l'envoi
+    // Envoi de l'invitation
     await sendInviteEmail(newMemberEmail, newMemberName);
 
     setNewMemberName('');
@@ -51,40 +51,32 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
   };
 
   const sendInviteEmail = async (email: string, name: string) => {
-      // 1. Check if EmailJS is configured
       if (settings?.emailJsServiceId && settings?.emailJsTemplateId && settings?.emailJsPublicKey) {
           setSendingEmail(true);
           try {
-              // We trim the keys to avoid copy-paste whitespace errors
               await emailjs.send(
                   settings.emailJsServiceId.trim(),
                   settings.emailJsTemplateId.trim(),
                   {
                       to_name: name,
-                      to_email: email,
-                      invite_link: window.location.href, // Utilise l'URL actuelle du navigateur
+                      email: email, // Correction: Utilisation de la clé 'email' pour correspondre à {{email}} dans votre template
+                      invite_link: window.location.href,
                   },
                   settings.emailJsPublicKey.trim()
               );
-              alert(`Invitation envoyée à ${name} via EmailJS !`);
+              alert(`Invitation envoyée à ${name} !`);
           } catch (error: any) {
               console.error("Erreur EmailJS", error);
-              
-              // Extract meaningful error message logic
               let errorMessage = "Erreur inconnue";
               if (error && typeof error === 'object') {
-                  // EmailJS often returns the error text in the 'text' property
                   errorMessage = error.text || error.message || JSON.stringify(error);
               }
-              
-              // Affichage de l'erreur sans ouvrir le client mail
-              alert(`Erreur lors de l'envoi EmailJS : ${errorMessage}.\n\nVeuillez vérifier vos clés API dans les paramètres.`);
+              alert(`Erreur lors de l'envoi : ${errorMessage}.\nVérifiez vos clés API dans les paramètres.`);
           } finally {
               setSendingEmail(false);
           }
       } else {
-          // 2. Si EmailJS n'est pas configuré, on prévient l'utilisateur au lieu d'ouvrir une page externe
-          alert("EmailJS n'est pas configuré. Impossible d'envoyer l'email automatiquement.\n\nVeuillez configurer les clés API dans les paramètres.");
+          alert("EmailJS n'est pas configuré dans les paramètres de l'application.");
       }
   };
 
@@ -97,7 +89,11 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
               <Users className="w-5 h-5 text-indigo-600" />
               Membres de l'équipe
             </h2>
-            <p className="text-sm text-slate-500 mt-1">Gérez les accès et les permissions des utilisateurs.</p>
+            <p className="text-sm text-slate-500 mt-1">
+              {isAdmin 
+                ? "Gérez les accès et les permissions des utilisateurs du FabLab." 
+                : "Consultez la liste des membres actifs du FabLab."}
+            </p>
           </div>
           
           {isAdmin && (
@@ -127,7 +123,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-500 uppercase">Email (Obligatoire)</label>
+                <label className="text-xs font-semibold text-slate-500 uppercase">Email</label>
                 <input
                   type="email"
                   required
@@ -169,8 +165,8 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
             <thead className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
               <tr>
                 <th className="px-6 py-4">Utilisateur</th>
-                <th className="px-6 py-4">Rôle</th>
-                <th className="px-6 py-4">Droit Stock</th>
+                {isAdmin && <th className="px-6 py-4">Rôle</th>}
+                {isAdmin && <th className="px-6 py-4">Droit Stock</th>}
                 <th className="px-6 py-4 text-right">Actions</th>
               </tr>
             </thead>
@@ -188,34 +184,38 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
                       </div>
                     </div>
                   </td>
-                  <td className="px-6 py-4">
-                    <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium border
-                      ${member.role === 'Admin' ? 'bg-purple-50 text-purple-700 border-purple-100' : 
-                        member.role === 'Stagiaire' ? 'bg-amber-50 text-amber-700 border-amber-100' : 
-                        'bg-blue-50 text-blue-700 border-blue-100'}`}>
-                      {member.role}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4">
-                    <label className={`relative inline-flex items-center ${isAdmin && member.id !== currentUser.id ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}>
-                      <input 
-                        type="checkbox" 
-                        className="sr-only peer"
-                        checked={member.canManageStock}
-                        onChange={(e) => {
-                          e.stopPropagation();
-                          if (isAdmin && member.id !== currentUser.id) {
-                             onUpdateMember(member.id, { canManageStock: e.target.checked });
-                          }
-                        }}
-                        disabled={!isAdmin || member.id === currentUser.id}
-                      />
-                      <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
-                      <span className="ml-3 text-sm font-medium text-slate-600">
-                        {member.canManageStock ? 'Autorisé' : 'Lecture seule'}
+                  {isAdmin && (
+                    <td className="px-6 py-4">
+                      <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium border
+                        ${member.role === 'Admin' ? 'bg-purple-50 text-purple-700 border-purple-100' : 
+                          member.role === 'Stagiaire' ? 'bg-amber-50 text-amber-700 border-amber-100' : 
+                          'bg-blue-50 text-blue-700 border-blue-100'}`}>
+                        {member.role}
                       </span>
-                    </label>
-                  </td>
+                    </td>
+                  )}
+                  {isAdmin && (
+                    <td className="px-6 py-4">
+                      <label className={`relative inline-flex items-center ${member.id !== currentUser.id ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}>
+                        <input 
+                          type="checkbox" 
+                          className="sr-only peer"
+                          checked={member.canManageStock}
+                          onChange={(e) => {
+                            e.stopPropagation();
+                            if (member.id !== currentUser.id) {
+                               onUpdateMember(member.id, { canManageStock: e.target.checked });
+                            }
+                          }}
+                          disabled={member.id === currentUser.id}
+                        />
+                        <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                        <span className="ml-3 text-sm font-medium text-slate-600">
+                          {member.canManageStock ? 'Autorisé' : 'Lecture seule'}
+                        </span>
+                      </label>
+                    </td>
+                  )}
                   <td className="px-6 py-4 text-right">
                     {member.id === currentUser.id ? (
                        <span className="text-xs text-slate-300 italic px-2">Vous</span>
@@ -225,27 +225,27 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
                             onClick={() => sendInviteEmail(member.email, member.name)}
                             disabled={sendingEmail}
                             className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors disabled:opacity-50"
-                            title="Renvoyer l'invitation par mail"
+                            title="Renvoyer l'invitation"
                         >
                             <Mail className="w-4 h-4" />
                         </button>
                         <button
                             onClick={() => onEditMember && onEditMember(member)}
                             className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                            title="Modifier le profil"
+                            title="Modifier"
                         >
                             <Pencil className="w-4 h-4" />
                         </button>
                         <button 
                             onClick={(e) => { e.stopPropagation(); onDeleteMember(member.id); }}
                             className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                            title="Supprimer l'utilisateur"
+                            title="Supprimer"
                         >
                             <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     ) : (
-                      <span className="p-2 text-slate-200 inline-block cursor-not-allowed" title="Droits administrateur requis">
+                      <span className="p-2 text-slate-200 inline-block cursor-not-allowed" title="Droits requis">
                         <Lock className="w-4 h-4" />
                       </span>
                     )}
@@ -257,13 +257,15 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
         </div>
       </div>
 
-      <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 flex gap-3 text-blue-800 text-sm">
-        <Shield className="w-5 h-5 flex-shrink-0" />
-        <div>
-          <p className="font-semibold mb-1">À propos des permissions</p>
-          <p>Seuls les <strong>Administrateurs</strong> peuvent modifier l'équipe. L'invitation nécessite la configuration d'EmailJS dans les paramètres.</p>
+      {isAdmin && (
+        <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 flex gap-3 text-blue-800 text-sm animate-in fade-in duration-300">
+          <Shield className="w-5 h-5 flex-shrink-0" />
+          <div>
+            <p className="font-semibold mb-1">À propos des permissions</p>
+            <p>Seuls les <strong>Administrateurs</strong> peuvent modifier l'équipe. L'invitation nécessite la configuration d'EmailJS dans les paramètres.</p>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

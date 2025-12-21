@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { Machine, MachineStatus } from '../types';
+import { Machine, MachineStatus, FabLabLocation } from '../types';
 import { X, Save, Printer } from 'lucide-react';
 
 interface EditMachineModalProps {
@@ -65,12 +65,15 @@ const EditMachineModal: React.FC<EditMachineModalProps> = ({ isOpen, machine, on
             </div>
             <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Emplacement</label>
-                <input 
-                  required type="text" 
-                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" 
-                  value={formData.location || ''} 
-                  onChange={e => setFormData({...formData, location: e.target.value})} 
-                />
+                <select 
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
+                  value={formData.location}
+                  onChange={(e) => setFormData({...formData, location: e.target.value})}
+                >
+                  {Object.values(FabLabLocation).map(loc => (
+                    <option key={loc} value={loc}>{loc}</option>
+                  ))}
+                </select>
             </div>
           </div>
 

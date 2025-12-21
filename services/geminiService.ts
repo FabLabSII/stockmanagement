@@ -1,36 +1,38 @@
+
 import { GoogleGenAI, Type } from "@google/genai";
-import { InventoryItem, Category } from '../types';
+import { InventoryItem, Category, FabLabLocation } from '../types';
 
-// Ensure API key is present
 const API_KEY = process.env.API_KEY || '';
-
 const ai = new GoogleGenAI({ apiKey: API_KEY });
 
 export const analyzeItemText = async (text: string): Promise<any> => {
   if (!API_KEY) throw new Error("API Key manquante");
 
   try {
+    const locations = Object.values(FabLabLocation).join(', ');
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: `Analyse le texte suivant décrivant un objet de FabLab et extrais les informations structurées. 
-      Le texte est: "${text}".
-      Déduis la catégorie la plus appropriée parmi: Électronique, Librairie / Documentation, Consommables 3D/CNC, Outillage, Matières Premières, Mobilier, Autre.
-      Suggère une quantité minimale de stock logique.
-      Suggère un emplacement de stockage typique dans un FabLab.`,
+      model: "gemini-3-flash-preview",
+      contents: `Analyse le texte suivant décrivant un matériel de FabLab : "${text}".
+      
+      Règles strictes :
+      1. Catégorie : choisir parmi [${Object.values(Category).join(', ')}].
+      2. Emplacement : choisir obligatoirement UN SEUL parmi [${locations}].
+      3. Quantité : Détecter le nombre mentionné, sinon 1.
+      4. Prix : Estimer un prix unitaire logique en Euros.`,
       config: {
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
           properties: {
-            name: { type: Type.STRING, description: "Nom court et précis de l'objet" },
+            name: { type: Type.STRING, description: "Nom court de l'article" },
             description: { type: Type.STRING, description: "Description technique" },
             category: { type: Type.STRING, enum: Object.values(Category) },
-            suggestedQuantity: { type: Type.NUMBER, description: "Quantité détectée ou 1 par défaut" },
+            suggestedQuantity: { type: Type.NUMBER },
             suggestedMinQuantity: { type: Type.NUMBER },
-            locationSuggestion: { type: Type.STRING },
-            estimatedPrice: { type: Type.NUMBER, description: "Estimation du prix unitaire en euros" }
+            locationSuggestion: { type: Type.STRING, enum: Object.values(FabLabLocation) },
+            estimatedPrice: { type: Type.NUMBER }
           },
-          required: ["name", "category", "suggestedQuantity"],
+          required: ["name", "category", "suggestedQuantity", "locationSuggestion"],
         }
       }
     });
@@ -46,21 +48,21 @@ export const getFabLabAdvice = async (query: string, inventory: InventoryItem[])
     if (!API_KEY) return "Veuillez configurer votre clé API pour utiliser l'assistant.";
 
     try {
-        // Prepare a simplified inventory string to save tokens
         const inventoryContext = inventory.map(i => 
-            `- ${i.name} (${i.quantity} en stock, Loc: ${i.location})`
+            `- ${i.name} (Qté: ${i.quantity}, Emplacement: ${i.location})`
         ).join('\n');
 
-        const prompt = `Tu es un assistant expert pour un gestionnaire de FabLab.
-        Voici l'inventaire actuel du FabLab :
+        const prompt = `Tu es l'assistant expert du FabLab.
+        Inventaire actuel :
         ${inventoryContext}
 
-        Réponds à la question suivante de manière utile, concise et professionnelle en français. Si la question concerne la faisabilité d'un projet, vérifie si nous avons les matériaux. Si elle concerne l'organisation, donne des conseils d'expert.
-        
-        Question utilisateur: "${query}"`;
+        Emplacements autorisés : ${Object.values(FabLabLocation).join(', ')}.
+
+        Réponds à la question : "${query}"
+        Sois technique, concis et utile. Indique précisément l'emplacement si l'objet est en stock.`;
 
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3-flash-preview",
             contents: prompt,
         });
 

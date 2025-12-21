@@ -1,6 +1,6 @@
 
 import React, { useState } from 'react';
-import { Machine, MachineStatus, TeamMember } from '../types';
+import { Machine, MachineStatus, TeamMember, FabLabLocation } from '../types';
 import { Printer, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil } from 'lucide-react';
 
 interface MachineListProps {
@@ -16,10 +16,9 @@ const MachineList: React.FC<MachineListProps> = ({ machines, onAddMachine, onDel
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   
-  // Form State
   const [newMachine, setNewMachine] = useState<Partial<Machine>>({
     status: MachineStatus.OPERATIONAL,
-    location: ''
+    location: FabLabLocation.TLE
   });
 
   const filteredMachines = machines.filter(m => 
@@ -53,16 +52,15 @@ const MachineList: React.FC<MachineListProps> = ({ machines, onAddMachine, onDel
       name: newMachine.name,
       model: newMachine.model,
       status: newMachine.status || MachineStatus.OPERATIONAL,
-      location: newMachine.location || 'Atelier',
+      location: newMachine.location || FabLabLocation.TLE,
       serialNumber: newMachine.serialNumber
     });
     setIsModalOpen(false);
-    setNewMachine({ status: MachineStatus.OPERATIONAL, location: '' });
+    setNewMachine({ status: MachineStatus.OPERATIONAL, location: FabLabLocation.TLE });
   };
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
            <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
@@ -95,7 +93,6 @@ const MachineList: React.FC<MachineListProps> = ({ machines, onAddMachine, onDel
         </div>
       </div>
 
-      {/* Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredMachines.map(machine => (
           <div key={machine.id} className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden hover:shadow-md transition-shadow group flex flex-col">
@@ -110,20 +107,14 @@ const MachineList: React.FC<MachineListProps> = ({ machines, onAddMachine, onDel
                       {machine.status}
                     </span>
                     {currentUser.canManageStock && (
-                        <button 
-                            onClick={() => onEditMachine && onEditMachine(machine)}
-                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                            title="Modifier"
-                        >
+                        <button onClick={() => onEditMachine && onEditMachine(machine)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
                             <Pencil className="w-4 h-4" />
                         </button>
                     )}
                 </div>
               </div>
-              
               <h3 className="text-lg font-bold text-slate-800">{machine.name}</h3>
               <p className="text-sm text-slate-500 mb-4">{machine.model}</p>
-              
               <div className="space-y-2 text-sm text-slate-600 mb-6">
                 <div className="flex justify-between">
                   <span className="text-slate-400">Emplacement:</span>
@@ -135,27 +126,14 @@ const MachineList: React.FC<MachineListProps> = ({ machines, onAddMachine, onDel
                     <span className="font-mono text-xs">{machine.serialNumber}</span>
                   </div>
                 )}
-                 {machine.notes && (
-                   <div className="mt-2 text-xs text-slate-500 bg-slate-50 p-2 rounded border border-slate-100">
-                    {machine.notes}
-                  </div>
-                )}
               </div>
             </div>
-
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex gap-2">
-                <button 
-                  onClick={() => onRequestMaintenance(machine.id)}
-                  className="flex-1 py-2 px-3 bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 shadow-sm"
-                >
-                  <PenTool className="w-4 h-4" />
-                  Maintenance
+                <button onClick={() => onRequestMaintenance(machine.id)} className="flex-1 py-2 px-3 bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 shadow-sm">
+                  <PenTool className="w-4 h-4" /> Maintenance
                 </button>
                 {currentUser.canManageStock && (
-                  <button 
-                    onClick={() => onDeleteMachine(machine.id)}
-                    className="p-2 bg-white text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 rounded-lg transition-colors shadow-sm"
-                  >
+                  <button onClick={() => onDeleteMachine(machine.id)} className="p-2 bg-white text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 rounded-lg transition-colors shadow-sm">
                     <X className="w-4 h-4" />
                   </button>
                 )}
@@ -164,7 +142,6 @@ const MachineList: React.FC<MachineListProps> = ({ machines, onAddMachine, onDel
         ))}
       </div>
 
-      {/* Add Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
@@ -175,21 +152,29 @@ const MachineList: React.FC<MachineListProps> = ({ machines, onAddMachine, onDel
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Nom</label>
-                <input required type="text" className="w-full px-3 py-2 border rounded-lg" value={newMachine.name || ''} onChange={e => setNewMachine({...newMachine, name: e.target.value})} placeholder="ex: Imprimante 3D #1" />
+                <input required type="text" className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={newMachine.name || ''} onChange={e => setNewMachine({...newMachine, name: e.target.value})} placeholder="ex: Imprimante 3D #1" />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Modèle</label>
-                    <input required type="text" className="w-full px-3 py-2 border rounded-lg" value={newMachine.model || ''} onChange={e => setNewMachine({...newMachine, model: e.target.value})} placeholder="ex: MK3S" />
+                    <input required type="text" className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={newMachine.model || ''} onChange={e => setNewMachine({...newMachine, model: e.target.value})} placeholder="ex: MK3S" />
                 </div>
                 <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Emplacement</label>
-                    <input required type="text" className="w-full px-3 py-2 border rounded-lg" value={newMachine.location || ''} onChange={e => setNewMachine({...newMachine, location: e.target.value})} />
+                    <select 
+                      className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
+                      value={newMachine.location}
+                      onChange={(e) => setNewMachine({...newMachine, location: e.target.value})}
+                    >
+                      {Object.values(FabLabLocation).map(loc => (
+                        <option key={loc} value={loc}>{loc}</option>
+                      ))}
+                    </select>
                 </div>
               </div>
                <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Numéro de Série</label>
-                <input type="text" className="w-full px-3 py-2 border rounded-lg" value={newMachine.serialNumber || ''} onChange={e => setNewMachine({...newMachine, serialNumber: e.target.value})} />
+                <input type="text" className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={newMachine.serialNumber || ''} onChange={e => setNewMachine({...newMachine, serialNumber: e.target.value})} />
               </div>
               
               <div className="pt-4 flex justify-end gap-3">
