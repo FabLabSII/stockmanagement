@@ -12,11 +12,41 @@ const isConfigValid = (url: string, key: string) =>
 
 export function useDataProvider() {
   const [settings, setSettings] = useState<AppSettings>(() => {
-    const defaults: AppSettings = { mode: 'supabase', supabaseUrl: '', supabaseKey: '' };
+    // 1. Valeurs par défaut (Secrets GitHub injectés via Vite)
+    const envUrl = (import.meta as any).env?.VITE_SUPABASE_URL || '';
+    const envKey = (import.meta as any).env?.VITE_SUPABASE_KEY || '';
+    const envEmailService = (import.meta as any).env?.VITE_EMAILJS_SERVICE_ID || '';
+    const envEmailTemplate = (import.meta as any).env?.VITE_EMAILJS_TEMPLATE_ID || '';
+    const envEmailPublic = (import.meta as any).env?.VITE_EMAILJS_PUBLIC_KEY || '';
+
+    const defaults: AppSettings = { 
+      mode: 'supabase', 
+      supabaseUrl: envUrl, 
+      supabaseKey: envKey,
+      emailjsServiceId: envEmailService,
+      emailjsTemplateId: envEmailTemplate,
+      emailjsPublicKey: envEmailPublic
+    };
+
+    // 2. Surcharge par le localStorage si disponible
     if (typeof window !== 'undefined') {
         const stored = window.localStorage.getItem(SETTINGS_KEY);
         if (stored) {
-            try { return { ...defaults, ...JSON.parse(stored) }; } catch (e) { return defaults; }
+            try { 
+              const parsed = JSON.parse(stored);
+              return { 
+                ...defaults, 
+                ...parsed,
+                // On garde les secrets si le localStorage est vide pour ces champs précis
+                supabaseUrl: parsed.supabaseUrl || envUrl,
+                supabaseKey: parsed.supabaseKey || envKey,
+                emailjsServiceId: parsed.emailjsServiceId || envEmailService,
+                emailjsTemplateId: parsed.emailjsTemplateId || envEmailTemplate,
+                emailjsPublicKey: parsed.emailjsPublicKey || envEmailPublic
+              }; 
+            } catch (e) { 
+              return defaults; 
+            }
         }
     }
     return defaults;
@@ -31,14 +61,14 @@ export function useDataProvider() {
   const [error, setError] = useState<string | null>(null);
   const [supabase, setSupabase] = useState<SupabaseClient | null>(null);
 
-  // Initialisation unique du client
+  // Initialisation du client Supabase
   useEffect(() => {
     if (isConfigValid(settings.supabaseUrl, settings.supabaseKey)) {
         const client = createClient(settings.supabaseUrl, settings.supabaseKey);
         setSupabase(client);
     } else {
         setSupabase(null);
-        // Si non configuré, on affiche les données de démo pour ne pas avoir un écran vide
+        // Si aucune config (env ou local), on affiche les démos
         setItems(INITIAL_INVENTORY);
         setMachines(INITIAL_MACHINES);
         setMaintenanceTickets(INITIAL_MAINTENANCE);
@@ -55,8 +85,6 @@ export function useDataProvider() {
         const fetchData = async (table: string) => {
             const { data, error: fetchError } = await supabase.from(table).select('*');
             if (fetchError) throw fetchError;
-            // On map les données. Si la table est vide, on retourne un tableau vide [] 
-            // au lieu de forcer les données de démo.
             return (data || []).map((row: any) => row.data);
         };
 
@@ -80,7 +108,6 @@ export function useDataProvider() {
     }
   }, [supabase]);
 
-  // Chargement initial quand le client est prêt
   useEffect(() => {
     if (supabase) refreshData();
   }, [supabase, refreshData]);

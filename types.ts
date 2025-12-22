@@ -101,28 +101,11 @@ export interface TeamMember {
   avatarColor: string;
 }
 
-export interface DashboardStats {
-  totalItems: number;
-  lowStockCount: number;
-  totalValue: number;
-  categoryDistribution: { name: string; value: number }[];
-}
-
-export interface AIAnalysisResult {
-  name: string;
-  description: string;
-  category: Category;
-  suggestedMinQuantity: number;
-  locationSuggestion: string;
-}
-
-export type StorageMode = 'local' | 'supabase';
-
 export interface AppSettings {
-  mode: StorageMode;
+  mode: 'supabase';
   supabaseUrl: string;
   supabaseKey: string;
-  emailJsServiceId?: string;
-  emailJsTemplateId?: string;
-  emailJsPublicKey?: string;
+  emailjsServiceId?: string;
+  emailjsTemplateId?: string;
+  emailjsPublicKey?: string;
 }

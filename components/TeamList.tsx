@@ -26,24 +26,25 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
   const isAdmin = currentUser.role === 'Admin';
 
   const sendEmail = async (name: string, email: string) => {
-    const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID;
-    const templateId = import.meta.env.VITE_EMAILJS_TEMPLATE_ID;
-    const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
-  
+    // Priorité aux variables d'environnement VITE_, fallback sur les settings de l'UI
+    const serviceId = (import.meta as any).env?.VITE_EMAILJS_SERVICE_ID || settings?.emailjsServiceId;
+    const templateId = (import.meta as any).env?.VITE_EMAILJS_TEMPLATE_ID || settings?.emailjsTemplateId;
+    const publicKey = (import.meta as any).env?.VITE_EMAILJS_PUBLIC_KEY || settings?.emailjsPublicKey;
+
     if (!serviceId || !templateId || !publicKey) {
-      throw new Error("EmailJS mal configuré (variables VITE_)");
+      throw new Error("EmailJS mal configuré (variables VITE_ ou paramètres manquants)");
     }
-  
+
     const templateParams = {
-      user_name: name,
+      to_name: name, // Pour {{to_name}} dans votre template
+      user_name: name, // Backup pour {{user_name}}
       user_email: email,
       to_email: email,
-      invite_link:
-        window.location.origin + window.location.pathname + "#signup",
+      invite_link: window.location.origin + window.location.pathname + "#signup",
       admin_name: currentUser.name,
       reply_to: currentUser.email,
     };
-  
+
     return emailjs.send(
       serviceId,
       templateId,
@@ -59,7 +60,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
         await sendEmail(member.name, member.email);
         setStatusMsg({ type: 'success', text: `Invitation renvoyée avec succès à ${member.email}` });
     } catch (error: any) {
-        setStatusMsg({ type: 'error', text: `Échec du renvoi : ${error?.text || error?.message || 'Identifiants EmailJS incorrects'}` });
+        setStatusMsg({ type: 'error', text: `Échec du renvoi : ${error?.text || error?.message || 'Erreur configuration'}` });
     } finally {
         setResendingId(null);
     }
@@ -89,21 +90,17 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
             await sendEmail(newMemberName, emailToInvite);
             setStatusMsg({ type: 'success', text: `Membre habilité et invitation envoyée à ${emailToInvite}` });
         } catch (mailError: any) {
-            console.error("Détails erreur EmailJS:", mailError);
-            const errorDetail = mailError?.text || mailError?.message || 'Identifiants invalides';
             setStatusMsg({ 
                 type: 'warning', 
-                text: `Habilité en base, mais le mail n'est pas parti. Erreur : ${errorDetail}` 
+                text: `Membre ajouté en base, mais le mail n'est pas parti : ${mailError?.text || mailError?.message}` 
             });
         }
 
         setNewMemberName('');
         setNewMemberEmail('');
-        setNewMemberRole('Membre');
-        setTimeout(() => { setIsAdding(false); setStatusMsg(null); }, 8000);
-
+        setTimeout(() => { setIsAdding(false); setStatusMsg(null); }, 6000);
     } catch (dbError: any) {
-        setStatusMsg({ type: 'error', text: "Erreur lors de l'habilitation en base de données." });
+        setStatusMsg({ type: 'error', text: "Erreur lors de l'enregistrement." });
     } finally {
         setIsSending(false);
     }
@@ -118,14 +115,12 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
               <Users className="w-5 h-5 text-indigo-600" />
               Équipe SII
             </h2>
-            <p className="text-sm text-slate-500 mt-1">
-              Membres habilités à accéder au portail FabStock.
-            </p>
+            <p className="text-sm text-slate-500 mt-1">Gérez les accès des membres du FabLab.</p>
           </div>
           
           {isAdmin && (
             <button 
-              onClick={() => { setIsAdding(!isAdding); setStatusMsg(null); }}
+              onClick={() => setIsAdding(!isAdding)}
               className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 transition-colors font-medium border border-indigo-100"
             >
               <UserPlus className="w-4 h-4" />
@@ -136,52 +131,32 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
 
         {isAdding && isAdmin && (
           <div className="p-6 bg-slate-50 border-b border-slate-100 animate-in fade-in slide-in-from-top-4 duration-300">
-             {statusMsg && (
-                <div className={`mb-4 p-4 rounded-xl text-xs border flex items-start gap-3 animate-in zoom-in-95 ${
+            {statusMsg && (
+                <div className={`mb-4 p-4 rounded-xl text-xs border flex items-start gap-3 ${
                     statusMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 
-                    statusMsg.type === 'warning' ? 'bg-amber-50 text-amber-700 border-amber-100' :
-                    'bg-rose-50 text-rose-700 border-rose-100'
+                    statusMsg.type === 'warning' ? 'bg-amber-50 text-amber-700 border-amber-100' : 'bg-rose-50 text-rose-700 border-rose-100'
                 }`}>
                     {statusMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
-                    <div className="flex-1">
-                        <p className="font-bold mb-1">{statusMsg.type === 'success' ? 'Succès' : 'Attention'}</p>
-                        <p className="opacity-90">{statusMsg.text}</p>
-                    </div>
+                    <p className="font-medium">{statusMsg.text}</p>
                 </div>
             )}
-
             <form onSubmit={handleAddSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
               <div className="space-y-1">
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Nom Complet</label>
-                <input required disabled={isSending} type="text" className="w-full px-4 py-2.5 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-sm" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} />
+                <input required type="text" className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Email SII (nom@sii.fr)</label>
-                <input required disabled={isSending} type="email" className="w-full px-4 py-2.5 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-sm" value={newMemberEmail} onChange={(e) => setNewMemberEmail(e.target.value)} />
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Email SII</label>
+                <input required type="email" className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm" value={newMemberEmail} onChange={(e) => setNewMemberEmail(e.target.value)} />
               </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Rôle Initial</label>
-                <select disabled={isSending} className="w-full px-4 py-2.5 border border-slate-200 rounded-xl bg-white outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-sm" value={newMemberRole} onChange={(e) => setNewMemberRole(e.target.value as any)}>
-                  <option value="Admin">Admin</option>
-                  <option value="Membre">Membre</option>
-                  <option value="Stagiaire">Stagiaire</option>
-                </select>
-              </div>
-              <div className="md:col-span-3 flex justify-end">
-                 <button type="submit" disabled={isSending || !newMemberName || !newMemberEmail} className="flex items-center gap-2 px-8 py-2.5 bg-slate-900 text-white rounded-xl hover:bg-slate-800 transition-all shadow-lg shadow-slate-900/10 disabled:opacity-50 active:scale-95 font-bold text-sm">
+              <div className="flex justify-end">
+                 <button type="submit" disabled={isSending} className="w-full flex items-center justify-center gap-2 px-6 py-2 bg-slate-900 text-white rounded-xl font-bold text-sm hover:bg-slate-800 disabled:opacity-50">
                   {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  {isSending ? "Habilitation..." : "Habiliter & Inviter"}
+                  Habiliter & Inviter
                 </button>
               </div>
             </form>
           </div>
-        )}
-
-        {statusMsg && !isAdding && (
-             <div className="m-4 p-3 rounded-xl text-xs border flex items-center gap-3 animate-in fade-in bg-slate-50 border-slate-200 text-slate-600">
-                <Info className="w-4 h-4" />
-                {statusMsg.text}
-             </div>
         )}
 
         <div className="overflow-x-auto">
@@ -189,8 +164,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
             <thead className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
               <tr>
                 <th className="px-6 py-4">Utilisateur</th>
-                {isAdmin && <th className="px-6 py-4">Rôle</th>}
-                {isAdmin && <th className="px-6 py-4">Gestion Stock</th>}
+                <th className="px-6 py-4">Rôle</th>
                 <th className="px-6 py-4 text-right">Actions</th>
               </tr>
             </thead>
@@ -199,50 +173,39 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
                 <tr key={member.id} className="hover:bg-slate-50 transition-colors">
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
-                      <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white font-bold shadow-sm ${member.avatarColor}`}>
-                        {member.name.charAt(0).toUpperCase()}
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold ${member.avatarColor}`}>
+                        {member.name.charAt(0)}
                       </div>
                       <div>
                         <div className="font-medium text-slate-900">{member.name}</div>
-                        <div className="text-[11px] text-indigo-500 font-medium">{member.email}</div>
+                        <div className="text-[10px] text-slate-400">{member.email}</div>
                       </div>
                     </div>
                   </td>
-                  {isAdmin && (
-                    <td className="px-6 py-4">
-                      <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border
-                        ${member.role === 'Admin' ? 'bg-purple-50 text-purple-700 border-purple-100' : 'bg-blue-50 text-blue-700 border-blue-100'}`}>
+                  <td className="px-6 py-4">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-slate-100 border-slate-200 text-slate-600 uppercase">
                         {member.role}
-                      </span>
-                    </td>
-                  )}
-                  {isAdmin && (
-                    <td className="px-6 py-4">
-                       <label className={`relative inline-flex items-center ${member.id !== currentUser.id ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}>
-                        <input type="checkbox" className="sr-only peer" checked={member.canManageStock} onChange={(e) => member.id !== currentUser.id && onUpdateMember(member.id, { canManageStock: e.target.checked })} disabled={member.id === currentUser.id} />
-                        <div className="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:bg-emerald-500 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
-                      </label>
-                    </td>
-                  )}
+                    </span>
+                  </td>
                   <td className="px-6 py-4 text-right">
-                    {isAdmin && (
-                      <div className="flex items-center justify-end gap-2">
-                        <button 
-                            onClick={() => handleResend(member)} 
-                            disabled={resendingId === member.id}
-                            className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
-                            title="Renvoyer l'invitation EmailJS"
-                        >
-                            {resendingId === member.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                        </button>
-                        {member.id !== currentUser.id && (
-                          <>
-                            <button onClick={() => onEditMember && onEditMember(member)} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"><Pencil className="w-4 h-4" /></button>
-                            <button onClick={() => onDeleteMember(member.id)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"><Trash2 className="w-4 h-4" /></button>
-                          </>
+                    <div className="flex items-center justify-end gap-2">
+                        {isAdmin && (
+                            <button 
+                                onClick={() => handleResend(member)}
+                                title="Renvoyer l'invitation"
+                                disabled={resendingId === member.id}
+                                className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
+                            >
+                                {resendingId === member.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                            </button>
                         )}
-                      </div>
-                    )}
+                        {isAdmin && member.id !== currentUser.id && (
+                            <>
+                                <button onClick={() => onEditMember?.(member)} className="p-2 text-slate-400 hover:text-blue-600 rounded-lg"><Pencil className="w-4 h-4" /></button>
+                                <button onClick={() => onDeleteMember(member.id)} className="p-2 text-slate-400 hover:text-red-600 rounded-lg"><Trash2 className="w-4 h-4" /></button>
+                            </>
+                        )}
+                    </div>
                   </td>
                 </tr>
               ))}
