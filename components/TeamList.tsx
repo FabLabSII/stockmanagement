@@ -26,31 +26,30 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onUpdateMembe
   const isAdmin = currentUser.role === 'Admin';
 
   const sendEmail = async (name: string, email: string) => {
-    if (!settings?.emailjsServiceId || !settings?.emailjsTemplateId || !settings?.emailjsPublicKey) {
-      throw new Error("EmailJS non configuré");
+    const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID;
+    const templateId = import.meta.env.VITE_EMAILJS_TEMPLATE_ID;
+    const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
+  
+    if (!serviceId || !templateId || !publicKey) {
+      throw new Error("EmailJS mal configuré (variables VITE_)");
     }
-
+  
     const templateParams = {
-        user_name: name,
-        user_email: email,
-        to_email: email,
-        // Le lien inclut désormais #signup pour diriger vers la bonne vue
-        invite_link: window.location.origin + window.location.pathname + '#signup',
-        admin_name: currentUser.name,
-        reply_to: currentUser.email
+      user_name: name,
+      user_email: email,
+      to_email: email,
+      invite_link:
+        window.location.origin + window.location.pathname + "#signup",
+      admin_name: currentUser.name,
+      reply_to: currentUser.email,
     };
-
-    console.log("EMAILJS publicKey (settings):", settings?.emailjsPublicKey);
-    console.log("EMAILJS publicKey (env):", import.meta.env.VITE_EMAILJS_PUBLIC_KEY);
-    console.log("EMAILJS serviceId:", settings?.emailjsServiceId);
-    console.log("EMAILJS templateId:", settings?.emailjsTemplateId);
-
+  
     return emailjs.send(
-        settings.emailjsServiceId,
-        settings.emailjsTemplateId,
-        templateParams,
-        { publicKey: import.meta.env.VITE_EMAILJS_PUBLIC_KEY }
-    )
+      serviceId,
+      templateId,
+      templateParams,
+      { publicKey }
+    );
   };
 
   const handleResend = async (member: TeamMember) => {
