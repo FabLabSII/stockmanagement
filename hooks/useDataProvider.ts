@@ -6,13 +6,18 @@ import { INITIAL_INVENTORY, INITIAL_TEAM, INITIAL_MACHINES, INITIAL_MAINTENANCE 
 
 const SETTINGS_KEY = 'fabstock_settings';
 
-// Validation plus souple mais sûre
-const isConfigValid = (url: string, key: string) => 
-  url && key && url.startsWith("http") && key.length > 20;
+// Validation stricte de l'URL et de la clé
+const isConfigValid = (url: string, key: string) => {
+  try {
+    const parsedUrl = new URL(url);
+    return parsedUrl.protocol === 'https:' && parsedUrl.hostname.endsWith('.supabase.co') && key.length > 20;
+  } catch {
+    return false;
+  }
+};
 
 export function useDataProvider() {
   const [settings, setSettings] = useState<AppSettings>(() => {
-    // 1. Valeurs par défaut (Secrets GitHub injectés via Vite)
     const envUrl = (import.meta as any).env?.VITE_SUPABASE_URL || '';
     const envKey = (import.meta as any).env?.VITE_SUPABASE_KEY || '';
     const envEmailService = (import.meta as any).env?.VITE_EMAILJS_SERVICE_ID || '';
@@ -28,22 +33,12 @@ export function useDataProvider() {
       emailjsPublicKey: envEmailPublic
     };
 
-    // 2. Surcharge par le localStorage si disponible
     if (typeof window !== 'undefined') {
         const stored = window.localStorage.getItem(SETTINGS_KEY);
         if (stored) {
             try { 
               const parsed = JSON.parse(stored);
-              return { 
-                ...defaults, 
-                ...parsed,
-                // On garde les secrets si le localStorage est vide pour ces champs précis
-                supabaseUrl: parsed.supabaseUrl || envUrl,
-                supabaseKey: parsed.supabaseKey || envKey,
-                emailjsServiceId: parsed.emailjsServiceId || envEmailService,
-                emailjsTemplateId: parsed.emailjsTemplateId || envEmailTemplate,
-                emailjsPublicKey: parsed.emailjsPublicKey || envEmailPublic
-              }; 
+              return { ...defaults, ...parsed }; 
             } catch (e) { 
               return defaults; 
             }
@@ -61,14 +56,17 @@ export function useDataProvider() {
   const [error, setError] = useState<string | null>(null);
   const [supabase, setSupabase] = useState<SupabaseClient | null>(null);
 
-  // Initialisation du client Supabase
   useEffect(() => {
     if (isConfigValid(settings.supabaseUrl, settings.supabaseKey)) {
-        const client = createClient(settings.supabaseUrl, settings.supabaseKey);
-        setSupabase(client);
+        try {
+            const client = createClient(settings.supabaseUrl, settings.supabaseKey);
+            setSupabase(client);
+        } catch (e) {
+            setSupabase(null);
+            setError("L'URL Supabase est malformée.");
+        }
     } else {
         setSupabase(null);
-        // Si aucune config (env ou local), on affiche les démos
         setItems(INITIAL_INVENTORY);
         setMachines(INITIAL_MACHINES);
         setMaintenanceTickets(INITIAL_MAINTENANCE);
@@ -101,8 +99,12 @@ export function useDataProvider() {
         setTeamMembers(fTeam);
         setError(null);
     } catch (e: any) {
-        console.error("Supabase Sync Error:", e.message);
-        setError(`Erreur Cloud : ${e.message}`);
+        console.error("Sync Error:", e);
+        if (e.message === 'Failed to fetch') {
+            setError("Impossible de joindre Supabase. Vérifiez l'URL, votre connexion internet ou vos bloqueurs de publicité.");
+        } else {
+            setError(`Erreur Cloud : ${e.message}`);
+        }
     } finally {
         setIsLoading(false);
     }
@@ -115,6 +117,7 @@ export function useDataProvider() {
   const updateSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
     window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(newSettings));
+    setError(null); // Reset error when settings change
   };
 
   const persistData = async <T extends { id: string }>(data: T[], setter: React.Dispatch<React.SetStateAction<T[]>>, tableName: string) => {
@@ -125,7 +128,6 @@ export function useDataProvider() {
           const { error: upsertError } = await supabase.from(tableName).upsert(upserts);
           if (upsertError) throw upsertError;
       } catch (e: any) {
-          console.error(`Save failed for ${tableName}:`, e.message);
           setError(`Échec de sauvegarde : ${e.message}`);
       }
     }

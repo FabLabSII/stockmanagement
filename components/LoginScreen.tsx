@@ -1,8 +1,7 @@
-
 import React, { useState, useEffect } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { AppSettings, TeamMember } from '../types';
-import { Mail, ArrowRight, Loader2, AlertCircle, Lock, User, CheckCircle2, Database, Key, ArrowLeft, ShieldCheck, Cpu } from 'lucide-react';
+import { Mail, ArrowRight, Loader2, AlertCircle, Lock, User, CheckCircle2, Cpu, Settings } from 'lucide-react';
 import emailjs from '@emailjs/browser';
 
 interface LoginScreenProps {
@@ -13,7 +12,7 @@ interface LoginScreenProps {
   onSaveSettings?: (settings: AppSettings) => void;
 }
 
-const LoginScreen: React.FC<LoginScreenProps> = ({ settings, teamMembers, onLoginSuccess, onSaveSettings }) => {
+const LoginScreen: React.FC<LoginScreenProps> = ({ settings, teamMembers, onLoginSuccess, onOpenSettings }) => {
   const [authMode, setAuthMode] = useState<'login' | 'signup' | 'reset' | 'update-password'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -45,7 +44,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, teamMembers, onLogi
     setIsLoading(true);
 
     try {
-      if (!isConfigured) throw new Error("Configuration Cloud manquante. Veuillez contacter l'administrateur ou configurer les clés.");
+      if (!isConfigured) throw new Error("Configuration Cloud manquante. Cliquez sur l'icône de réglages en haut à droite.");
       const normalizedEmail = email.toLowerCase().trim();
       const supabase = createClient(settings.supabaseUrl, settings.supabaseKey);
 
@@ -121,6 +120,16 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, teamMembers, onLogi
 
   return (
     <div className="min-h-screen bg-[#0a0c10] flex flex-col items-center justify-center p-6 relative font-sans overflow-hidden">
+      <div className="absolute top-6 right-6 z-20">
+          <button 
+            onClick={onOpenSettings}
+            className="p-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl text-slate-400 hover:text-white transition-all group"
+            title="Paramètres Cloud"
+          >
+              <Settings className="w-5 h-5 group-hover:rotate-45 transition-transform" />
+          </button>
+      </div>
+
       <div className="w-full max-w-md z-10">
         <div className="bg-slate-900/60 backdrop-blur-2xl rounded-[2.5rem] shadow-2xl border border-white/10 overflow-hidden">
           
@@ -164,10 +173,17 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, teamMembers, onLogi
                     </div>
 
                     {!isConfigured && (
-                      <div className="p-4 bg-amber-500/10 border border-amber-500/20 rounded-2xl mb-4">
-                        <p className="text-[10px] text-amber-500 font-bold uppercase tracking-widest text-center">
-                          ⚠️ Configuration Cloud manquante sur ce navigateur
+                      <div className="p-4 bg-amber-500/10 border border-amber-500/20 rounded-2xl mb-4 text-center">
+                        <p className="text-[10px] text-amber-500 font-bold uppercase tracking-widest mb-2">
+                          ⚠️ Configuration Cloud manquante
                         </p>
+                        <button 
+                            type="button" 
+                            onClick={onOpenSettings}
+                            className="text-[9px] bg-amber-500 text-slate-900 px-3 py-1 rounded-full font-black uppercase tracking-tighter"
+                        >
+                            Saisir les clés maintenant
+                        </button>
                       </div>
                     )}
 

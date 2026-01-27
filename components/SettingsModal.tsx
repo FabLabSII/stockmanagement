@@ -1,7 +1,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { AppSettings } from '../types';
-import { X, Database, Info, Copy, Mail, ExternalLink, Key } from 'lucide-react';
+import { X, Database, Info, Copy, Mail, ExternalLink, Key, CheckCircle2, AlertCircle, Loader2, RefreshCw } from 'lucide-react';
+import { createClient } from '@supabase/supabase-js';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -15,12 +16,34 @@ interface SettingsModalProps {
 const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, settings, onSave }) => {
   const [formData, setFormData] = useState<AppSettings>(settings);
   const [showSqlHelp, setShowSqlHelp] = useState(false);
+  const [testStatus, setTestStatus] = useState<{type: 'idle' | 'loading' | 'success' | 'error', message?: string}>({type: 'idle'});
 
   useEffect(() => {
-    if (isOpen) setFormData(settings);
+    if (isOpen) {
+        setFormData(settings);
+        setTestStatus({type: 'idle'});
+    }
   }, [isOpen, settings]);
 
   if (!isOpen) return null;
+
+  const handleTestConnection = async () => {
+    setTestStatus({type: 'loading'});
+    try {
+        if (!formData.supabaseUrl.startsWith('https://')) {
+            throw new Error("L'URL doit commencer par https://");
+        }
+        const client = createClient(formData.supabaseUrl, formData.supabaseKey);
+        // On essaie juste de lire une table (même si elle est vide)
+        const { error } = await client.from('inventory').select('id').limit(1);
+        if (error) throw error;
+        setTestStatus({type: 'success', message: "Connexion établie avec succès !"});
+    } catch (e: any) {
+        let msg = e.message;
+        if (msg === 'Failed to fetch') msg = "Lien impossible (URL invalide ou domaine bloqué)";
+        setTestStatus({type: 'error', message: msg});
+    }
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,6 +93,24 @@ create table maintenance ( id text primary key, data jsonb not null );
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Clé Publique (Anon Key)</label>
                       <input required type="password" placeholder="eyJhbG..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-mono" value={formData.supabaseKey} onChange={e => setFormData({...formData, supabaseKey: e.target.value})} />
                   </div>
+                  
+                  {/* Fixed: Included RefreshCw in imports to resolve line 103 error */}
+                  <button 
+                    type="button" 
+                    onClick={handleTestConnection}
+                    disabled={testStatus.type === 'loading'}
+                    className="w-full py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50 flex items-center justify-center gap-2 transition-colors"
+                  >
+                    {testStatus.type === 'loading' ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                    Tester la connexion
+                  </button>
+
+                  {testStatus.type !== 'idle' && testStatus.type !== 'loading' && (
+                    <div className={`p-3 rounded-xl text-[10px] flex items-start gap-2 animate-in slide-in-from-top-2 ${testStatus.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : 'bg-rose-50 text-rose-700 border border-rose-100'}`}>
+                        {testStatus.type === 'success' ? <CheckCircle2 className="w-3 h-3 shrink-0" /> : <AlertCircle className="w-3 h-3 shrink-0" />}
+                        <p>{testStatus.message}</p>
+                    </div>
+                  )}
               </div>
             </div>
 
@@ -79,9 +120,6 @@ create table maintenance ( id text primary key, data jsonb not null );
                 <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
                   <Mail className="w-3 h-3" /> Invitations EmailJS
                 </h3>
-                <a href="https://www.emailjs.com" target="_blank" rel="noreferrer" className="text-[10px] text-indigo-500 font-bold hover:underline flex items-center gap-1">
-                  Tableau de bord <ExternalLink className="w-2.5 h-2.5" />
-                </a>
               </div>
               <div className="space-y-4 bg-indigo-50/30 p-5 rounded-2xl border border-indigo-100/50">
                   <div className="space-y-1">
@@ -95,14 +133,6 @@ create table maintenance ( id text primary key, data jsonb not null );
                   <div className="space-y-1">
                       <label className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest ml-1">Public Key</label>
                       <input type="text" placeholder="user_..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-mono" value={formData.emailjsPublicKey || ''} onChange={e => setFormData({...formData, emailjsPublicKey: e.target.value})} />
-                  </div>
-                  <div className="p-4 bg-white/50 rounded-xl border border-indigo-100 flex gap-2">
-                    <Info className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
-                    <div className="text-[10px] text-slate-600 space-y-2">
-                      <p className="font-bold text-indigo-600">CRUCIAL : Dans votre dashboard EmailJS :</p>
-                      <p>Dans l'onglet <b>Settings</b> de votre template, le champ <b>"To Email"</b> DOIT contenir : <code className="bg-indigo-100 px-1 rounded">{"{{user_email}}"}</code></p>
-                      <p>Dans l'onglet <b>Content</b>, utilisez : <code className="bg-slate-100 px-1">{"{{user_name}}"}</code> et <code className="bg-slate-100 px-1">{"{{invite_link}}"}</code></p>
-                    </div>
                   </div>
               </div>
             </div>

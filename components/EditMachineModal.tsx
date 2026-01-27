@@ -1,7 +1,6 @@
-
 import React, { useState, useEffect } from 'react';
 import { Machine, MachineStatus, FabLabLocation } from '../types';
-import { X, Save, Printer } from 'lucide-react';
+import { X, Printer } from 'lucide-react';
 
 interface EditMachineModalProps {
   isOpen: boolean;

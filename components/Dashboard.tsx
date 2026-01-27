@@ -1,8 +1,7 @@
-
 import React from 'react';
 import { InventoryItem, Category, Machine } from '../types';
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis } from 'recharts';
-import { Package, AlertOctagon, TrendingUp, DollarSign, CheckCircle, Printer } from 'lucide-react';
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
+import { Package, AlertOctagon, DollarSign, CheckCircle, Printer } from 'lucide-react';
 
 interface DashboardProps {
   items: InventoryItem[];
@@ -20,13 +19,11 @@ const Dashboard: React.FC<DashboardProps> = ({ items, machines }) => {
     totalMachines: machines.length
   };
 
-  // Fix: Explicitly type categoryData to allow string names, so 'Machines' can be added even though it's not in the Category enum.
   const categoryData: { name: string; value: number }[] = Object.values(Category).map(cat => ({
     name: cat as string,
     value: items.filter(i => i.category === cat).length
   })).filter(d => d.value > 0);
 
-  // Add machines to the chart data
   if (machines.length > 0) {
     categoryData.push({
       name: 'Machines',
@@ -95,7 +92,7 @@ const Dashboard: React.FC<DashboardProps> = ({ items, machines }) => {
                   paddingAngle={5}
                   dataKey="value"
                 >
-                  {categoryData.map((entry, index) => (
+                  {categoryData.map((_, index) => (
                     <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                   ))}
                 </Pie>
