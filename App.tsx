@@ -1,0 +1,248 @@
+import React, { useState, useEffect } from 'react';
+import Sidebar from './components/Sidebar';
+import Dashboard from './components/Dashboard';
+import InventoryList from './components/InventoryList';
+import MachineList from './components/MachineList';
+import MaintenancePanel from './components/MaintenancePanel';
+import TeamList from './components/TeamList';
+import AddItemModal from './components/AddItemModal';
+import EditItemModal from './components/EditItemModal';
+import EditMachineModal from './components/EditMachineModal';
+import EditMemberModal from './components/EditMemberModal';
+import ItemHistoryModal from './components/ItemHistoryModal';
+import ConfirmModal from './components/ConfirmModal';
+import SettingsModal from './components/SettingsModal';
+import LoginScreen from './components/LoginScreen';
+import AIAssistant from './components/AIAssistant';
+import { InventoryItem, StockMovementType, StockHistoryEntry, TeamMember, Machine, MaintenanceTicket, MachineStatus } from './types';
+import { useDataProvider } from './hooks/useDataProvider';
+import { Plus, Loader2, AlertCircle } from 'lucide-react';
+
+const App: React.FC = () => {
+  const [currentView, setCurrentView] = useState('dashboard');
+  
+  const { 
+    items, setItems, deleteItem,
+    machines, setMachines, deleteMachine,
+    maintenanceTickets, setMaintenanceTickets,
+    teamMembers, setTeamMembers, deleteMember,
+    isLoading, error, settings, supabase, updateSettings, refreshData
+  } = useDataProvider();
+
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
+  const [editingMachine, setEditingMachine] = useState<Machine | null>(null);
+  const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
+  const [historyItem, setHistoryItem] = useState<InventoryItem | null>(null);
+  const [currentUser, setCurrentUser] = useState<TeamMember | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  // Gestion de l'authentification
+  useEffect(() => {
+    if (!supabase) {
+        setAuthLoading(false);
+        return;
+    }
+
+    const resolveUser = async (user: any) => {
+        if (!user) {
+            setCurrentUser(null);
+            setAuthLoading(false);
+            return;
+        }
+
+        const email = user.email.toLowerCase();
+        
+        // Admins Système prioritaires
+        const superAdminMap: Record<string, string> = {
+            'amirf.feiz@gmail.com': 'Farid Feiz',
+            'f.moutki@gmail.com': 'Fahd Moutki'
+        };
+
+        // On cherche d'abord dans la table teamMembers chargée de Supabase
+        let member = teamMembers.find(m => m.email?.toLowerCase() === email);
+
+        // Fallback pour les admins système si la table team est vide ou en cours de chargement
+        if (!member && superAdminMap[email]) {
+            member = {
+                id: 'sys-admin-' + email.split('@')[0],
+                name: superAdminMap[email],
+                email: email,
+                role: 'Admin',
+                canManageStock: true,
+                avatarColor: 'bg-indigo-600'
+            };
+        }
+
+        setCurrentUser(member || null);
+        setAuthLoading(false);
+    };
+
+    // Vérification initiale
+    supabase.auth.getSession().then(({ data: { session } }) => {
+        resolveUser(session?.user);
+    });
+
+    // Écoute des changements de session
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+        resolveUser(session?.user);
+    });
+
+    return () => subscription.unsubscribe();
+  }, [supabase, teamMembers]);
+
+  const handleLogout = async () => {
+    if (supabase) await supabase.auth.signOut();
+    setCurrentUser(null);
+  };
+
+  const [confirmModal, setConfirmModal] = useState({
+    isOpen: false,
+    title: '',
+    message: '',
+    onConfirm: () => {},
+    isDestructive: true
+  });
+
+  const createHistoryEntry = (type: StockMovementType, change: number, remaining: number, user: string): StockHistoryEntry => ({
+    id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
+    date: new Date().toISOString(),
+    type, quantityChange: change, remainingQuantity: remaining, user
+  });
+
+  const handleUpdateQuantity = (id: string, delta: number) => {
+    if (!currentUser?.canManageStock) return;
+    const updatedItems = items.map(item => {
+      if (item.id === id) {
+        const newQuantity = Math.max(0, item.quantity + delta);
+        if (newQuantity === item.quantity) return item; 
+        const historyEntry = createHistoryEntry(delta > 0 ? StockMovementType.ADDITION : StockMovementType.REMOVAL, delta, newQuantity, currentUser.name);
+        return { ...item, quantity: newQuantity, lastUpdated: new Date().toISOString().split('T')[0], history: [...item.history, historyEntry] };
+      }
+      return item;
+    });
+    setItems(updatedItems);
+  };
+
+  const handleUpdateItemDetails = (updatedItem: InventoryItem) => {
+    setItems(items.map(i => i.id === updatedItem.id ? updatedItem : i));
+  };
+
+  const handleAddItem = (newItemData: Omit<InventoryItem, 'id' | 'lastUpdated' | 'history'>) => {
+    if (!currentUser) return;
+    const historyEntry = createHistoryEntry(StockMovementType.CREATION, newItemData.quantity, newItemData.quantity, currentUser.name);
+    const newItem: InventoryItem = { ...newItemData, id: Date.now().toString(), lastUpdated: new Date().toISOString().split('T')[0], history: [historyEntry] };
+    setItems([newItem, ...items]);
+  };
+
+  const handleAddMachine = (newMachine: Omit<Machine, 'id'>) => setMachines([...machines, { ...newMachine, id: 'm' + Date.now() }]);
+  const handleUpdateMachineDetails = (m: Machine) => setMachines(machines.map(old => old.id === m.id ? m : old));
+  const handleDeleteMachine = (id: string) => {
+      setConfirmModal({
+        isOpen: true, title: "Supprimer machine", message: "Cette action est irréversible.", 
+        onConfirm: () => deleteMachine(id, machines.filter(m => m.id !== id)), isDestructive: true
+      });
+  };
+
+  const handleAddTicket = (t: Omit<MaintenanceTicket, 'id' | 'dateCreated' | 'status'>) => {
+      setMaintenanceTickets([{ ...t, id: 'mt' + Date.now(), dateCreated: new Date().toISOString(), status: 'Open' }, ...maintenanceTickets]);
+      setMachines(machines.map(m => m.id === t.machineId ? { ...m, status: MachineStatus.MAINTENANCE_REQ } : m));
+  };
+
+  const handleUpdateTicket = (id: string, updates: Partial<MaintenanceTicket>) => {
+      setMaintenanceTickets(maintenanceTickets.map(t => t.id === id ? { ...t, ...updates } : t));
+      if (updates.status === 'Done') {
+          const ticket = maintenanceTickets.find(t => t.id === id);
+          if (ticket) setMachines(machines.map(m => m.id === ticket.machineId ? { ...m, status: MachineStatus.OPERATIONAL } : m));
+      }
+  };
+
+  const handleAddMember = (m: Omit<TeamMember, 'id'>) => setTeamMembers([...teamMembers, { ...m, id: 'u' + Date.now() }]);
+  const handleUpdateMember = (id: string, upd: Partial<TeamMember>) => setTeamMembers(teamMembers.map(m => m.id === id ? { ...m, ...upd } : m));
+  const handleUpdateMemberDetails = (m: TeamMember) => setTeamMembers(teamMembers.map(old => old.id === m.id ? m : old));
+
+  const handleDeleteMember = (id: string) => {
+     setConfirmModal({
+        isOpen: true, title: "Supprimer membre", message: "Confirmer la suppression ?",
+        onConfirm: () => deleteMember(id, teamMembers.filter(m => m.id !== id)), isDestructive: true
+     });
+  };
+
+  if (isLoading || authLoading) {
+      return (
+        <div className="min-h-screen flex flex-col items-center justify-center bg-[#0a0c10] text-white">
+            <Loader2 className="animate-spin w-12 h-12 text-indigo-500 mb-4" />
+            <p className="text-sm font-bold tracking-widest uppercase opacity-40">Synchronisation Cloud SII...</p>
+        </div>
+      );
+  }
+
+  if (!currentUser) {
+      return (
+          <>
+            <LoginScreen 
+                settings={settings}
+                teamMembers={teamMembers}
+                onLoginSuccess={setCurrentUser}
+                onOpenSettings={() => setIsSettingsModalOpen(true)}
+                onSaveSettings={updateSettings}
+            />
+            <SettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} settings={settings} onSave={updateSettings} onUpload={async () => {}} onDownload={async () => {}} />
+          </>
+      );
+  }
+
+  return (
+    <div className="flex min-h-screen bg-slate-50">
+      <Sidebar currentView={currentView} onChangeView={setCurrentView} currentUser={currentUser} onLogout={handleLogout} onOpenSettings={() => setIsSettingsModalOpen(true)} />
+      <main className="flex-1 ml-64 p-8 h-screen overflow-hidden flex flex-col">
+        {error && (
+            <div className="mb-4 bg-amber-50 p-4 rounded-xl text-amber-700 flex items-center justify-between border border-amber-100 shadow-sm animate-in fade-in duration-300">
+                <div className="flex items-center gap-3">
+                    <AlertCircle className="w-5 h-5" /> 
+                    <div><p className="font-bold text-sm">Problème de synchronisation</p><p className="text-xs opacity-80">{error}</p></div>
+                </div>
+                <button onClick={() => refreshData()} className="text-xs font-black uppercase tracking-widest bg-amber-200/50 px-3 py-1.5 rounded-lg hover:bg-amber-200 transition-colors">Réessayer</button>
+            </div>
+        )}
+        
+        <div className="flex justify-between items-center mb-8 shrink-0">
+          <div>
+            <h1 className="text-3xl font-black text-slate-800 tracking-tight">
+                {currentView === 'dashboard' && 'Dashboard'}
+                {currentView === 'inventory' && 'Inventaire'}
+                {currentView === 'machines' && 'Équipements'}
+                {currentView === 'maintenance' && 'Maintenance'}
+                {currentView === 'team' && 'Équipe SII'}
+                {currentView === 'assistant' && 'FabAssistant IA'}
+            </h1>
+            <p className="text-xs text-slate-500 font-medium uppercase tracking-widest mt-1">Plateforme SII • {currentUser.name}</p>
+          </div>
+          {currentView === 'inventory' && currentUser.canManageStock && (
+            <button onClick={() => setIsAddModalOpen(true)} className="flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-2xl hover:bg-indigo-500 shadow-xl shadow-indigo-200 transition-all active:scale-95 font-bold">
+              <Plus className="w-5 h-5" /> <span>Nouvel Article</span>
+            </button>
+          )}
+        </div>
+        <div className="flex-1 overflow-y-auto custom-scrollbar pr-2">
+            {currentView === 'dashboard' && <Dashboard items={items} machines={machines} />}
+            {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} currentUser={currentUser} />}
+            {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} currentUser={currentUser} />}
+            {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}
+            {currentView === 'team' && <TeamList members={teamMembers} onAddMember={handleAddMember} onUpdateMember={handleUpdateMember} onDeleteMember={handleDeleteMember} onEditMember={setEditingMember} currentUser={currentUser} settings={settings} />}
+            {currentView === 'assistant' && <AIAssistant inventory={items} />}
+        </div>
+      </main>
+      <AddItemModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} onAdd={handleAddItem} />
+      <EditItemModal isOpen={!!editingItem} item={editingItem} onClose={() => setEditingItem(null)} onSave={handleUpdateItemDetails} />
+      <EditMachineModal isOpen={!!editingMachine} machine={editingMachine} onClose={() => setEditingMachine(null)} onSave={handleUpdateMachineDetails} />
+      <EditMemberModal isOpen={!!editingMember} member={editingMember} onClose={() => setEditingMember(null)} onSave={handleUpdateMemberDetails} />
+      <ItemHistoryModal isOpen={!!historyItem} item={historyItem} onClose={() => setHistoryItem(null)} />
+      <ConfirmModal isOpen={confirmModal.isOpen} title={confirmModal.title} message={confirmModal.message} onConfirm={confirmModal.onConfirm} onClose={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))} isDestructive={confirmModal.isDestructive} />
+      <SettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} settings={settings} onSave={updateSettings} onUpload={async () => {}} onDownload={async () => {}} />
+    </div>
+  );
+};
+
+export default App;
