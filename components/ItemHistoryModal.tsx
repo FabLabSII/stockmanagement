@@ -1,6 +1,6 @@
 import React from 'react';
 import { InventoryItem, StockMovementType } from '../types';
-import { X, Calendar, ArrowUpRight, ArrowDownLeft, Box } from 'lucide-react';
+import { X, Calendar, ArrowUpRight, ArrowDownLeft, Box, Tag } from 'lucide-react';
 
 interface ItemHistoryModalProps {
   item: InventoryItem | null;
@@ -112,6 +112,12 @@ const ItemHistoryModal: React.FC<ItemHistoryModalProps> = ({ item, isOpen, onClo
                         Stock: {entry.remainingQuantity}
                       </div>
                     </div>
+                    {entry.project && (
+                      <div className="mt-2 flex items-center gap-1.5 text-xs text-indigo-600 bg-indigo-50 border border-indigo-100 rounded-lg px-2 py-1 w-fit">
+                        <Tag className="w-3 h-3" />
+                        {entry.project}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

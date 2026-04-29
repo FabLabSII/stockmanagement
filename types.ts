@@ -36,6 +36,7 @@ export interface StockHistoryEntry {
   quantityChange: number;
   remainingQuantity: number;
   user: string;
+  project?: string;
 }
 
 export interface InventoryItem {
@@ -96,9 +97,37 @@ export interface TeamMember {
   id: string;
   name: string;
   email: string;
-  role: 'Admin' | 'Membre' | 'Stagiaire';
+  role: 'Admin' | 'Membre' | 'Stagiaire' | 'Élève';
   canManageStock: boolean;
   avatarColor: string;
+}
+
+export interface LoanRecord {
+  id: string;
+  itemId: string;
+  itemName: string;
+  quantity: number;
+  borrowerName: string;
+  borrowerClass: string;
+  dateOut: string;
+  expectedReturn: string;
+  returnedAt?: string;
+  notes?: string;
+  managedBy: string;
+}
+
+export type ReservationStatus = 'Confirmée' | 'En attente' | 'Annulée' | 'Terminée';
+
+export interface Reservation {
+  id: string;
+  machineId: string;
+  machineName: string;
+  reservedBy: string;
+  reservedClass: string;
+  dateStart: string;
+  dateEnd: string;
+  purpose: string;
+  status: ReservationStatus;
 }
 
 export interface AppSettings {

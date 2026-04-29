@@ -1,24 +1,28 @@
 
 import React, { useState, useMemo } from 'react';
 import { InventoryItem, Category, StockStatus, TeamMember } from '../types';
-import { Search, Filter, Plus, Minus, AlertTriangle, CheckCircle, PackageX, History, Trash2, Lock, Pencil } from 'lucide-react';
+import { Search, Filter, Plus, Minus, AlertTriangle, CheckCircle, PackageX, History, Trash2, Lock, Pencil, Download, QrCode, Printer } from 'lucide-react';
+import { printTable } from '../services/printService';
 
 interface InventoryListProps {
   items: InventoryItem[];
-  onUpdateQuantity: (id: string, delta: number) => void;
+  onUpdateQuantity: (id: string, delta: number, project?: string) => void;
   onDeleteItem: (id: string) => void;
   onViewHistory: (item: InventoryItem) => void;
   onEditItem?: (item: InventoryItem) => void;
+  onShowQR?: (item: InventoryItem) => void;
   currentUser: TeamMember;
 }
 
-const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, onDeleteItem, onViewHistory, onEditItem, currentUser }) => {
+const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, onDeleteItem, onViewHistory, onEditItem, onShowQR, currentUser }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All');
+  const [pendingUpdate, setPendingUpdate] = useState<{ itemId: string; delta: number } | null>(null);
+  const [pendingProject, setPendingProject] = useState('');
 
   const filteredItems = useMemo(() => {
     return items.filter(item => {
-      const matchesSearch = item.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+      const matchesSearch = item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                             item.description.toLowerCase().includes(searchTerm.toLowerCase());
       const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
       return matchesSearch && matchesCategory;
@@ -49,28 +53,87 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
     }
   };
 
+  const confirmUpdate = () => {
+    if (!pendingUpdate) return;
+    onUpdateQuantity(pendingUpdate.itemId, pendingUpdate.delta, pendingProject.trim() || undefined);
+    setPendingUpdate(null);
+    setPendingProject('');
+  };
+
+  const handlePrint = () => {
+    printTable(
+      'Inventaire FabLab',
+      ['Nom', 'Catégorie', 'Description', 'Quantité', 'Seuil min', 'Prix (€)', 'Valeur (€)', 'Emplacement'],
+      filteredItems.map(i => [
+        i.name, i.category, i.description,
+        i.quantity, i.minQuantity,
+        (i.pricePerUnit ?? 0).toFixed(2),
+        (i.quantity * (i.pricePerUnit || 0)).toFixed(2),
+        i.location,
+      ]),
+      selectedCategory !== 'All' ? selectedCategory : searchTerm ? `Filtre : "${searchTerm}"` : ''
+    );
+  };
+
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col h-full">
       {/* Header & Filters */}
       <div className="p-6 border-b border-slate-100">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <h2 className="text-xl font-bold text-slate-800">Inventaire</h2>
-          
+
           <div className="flex flex-col sm:flex-row gap-3">
+            {/* CSV */}
+            <button
+              onClick={() => {
+                const rows = [
+                  ['Nom', 'Catégorie', 'Description', 'Quantité', 'Seuil min', 'Prix unitaire (€)', 'Valeur (€)', 'Emplacement', 'Dernière MAJ'],
+                  ...filteredItems.map(i => [
+                    i.name, i.category, i.description,
+                    String(i.quantity), String(i.minQuantity),
+                    (i.pricePerUnit ?? 0).toFixed(2),
+                    ((i.quantity) * (i.pricePerUnit || 0)).toFixed(2),
+                    i.location, i.lastUpdated
+                  ])
+                ];
+                const csv = rows.map(r => r.join(';')).join('\n');
+                const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `inventaire_${new Date().toISOString().split('T')[0]}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="flex items-center gap-2 px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors"
+              title="Exporter en CSV"
+            >
+              <Download className="w-4 h-4" /> CSV
+            </button>
+
+            {/* PDF */}
+            <button
+              onClick={handlePrint}
+              className="flex items-center gap-2 px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors"
+              title="Imprimer / Exporter en PDF"
+            >
+              <Printer className="w-4 h-4" /> PDF
+            </button>
+
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
-              <input 
-                type="text" 
-                placeholder="Rechercher..." 
+              <input
+                type="text"
+                placeholder="Rechercher..."
                 className="pl-10 pr-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 w-full sm:w-64"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
-            
+
             <div className="relative">
               <Filter className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
-              <select 
+              <select
                 className="pl-10 pr-8 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none bg-white w-full sm:w-48"
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value as Category | 'All')}
@@ -106,7 +169,7 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
 
                 return (
                   <tr key={item.id} className="hover:bg-slate-50 transition-colors group">
-                    <td 
+                    <td
                       className={`px-6 py-4 ${canManage ? 'cursor-pointer' : ''}`}
                       onClick={() => canManage && onEditItem && onEditItem(item)}
                       title={canManage ? "Cliquer pour modifier" : ""}
@@ -127,8 +190,8 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-center gap-3">
-                        <button 
-                          onClick={(e) => { e.stopPropagation(); onUpdateQuantity(item.id, -1); }}
+                        <button
+                          onClick={(e) => { e.stopPropagation(); if (canManage && item.quantity > 0) setPendingUpdate({ itemId: item.id, delta: -1 }); }}
                           disabled={item.quantity <= 0 || !canManage}
                           className={`p-1 rounded-md transition-colors ${canManage ? 'hover:bg-slate-200 text-slate-500' : 'opacity-20 cursor-not-allowed text-slate-300'}`}
                           title={!canManage ? "Permissions insuffisantes" : "Retirer 1"}
@@ -136,8 +199,8 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                           <Minus className="w-3 h-3" />
                         </button>
                         <span className="font-mono font-medium w-8 text-center">{item.quantity}</span>
-                        <button 
-                          onClick={(e) => { e.stopPropagation(); onUpdateQuantity(item.id, 1); }}
+                        <button
+                          onClick={(e) => { e.stopPropagation(); if (canManage) setPendingUpdate({ itemId: item.id, delta: 1 }); }}
                           disabled={!canManage}
                           className={`p-1 rounded-md transition-colors ${canManage ? 'hover:bg-slate-200 text-slate-500' : 'opacity-20 cursor-not-allowed text-slate-300'}`}
                           title={!canManage ? "Permissions insuffisantes" : "Ajouter 1"}
@@ -161,7 +224,14 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                          >
                            <History className="w-4 h-4" />
                          </button>
-                         
+                         <button
+                           onClick={(e) => { e.stopPropagation(); onShowQR?.(item); }}
+                           className="p-1.5 text-slate-400 hover:text-violet-600 hover:bg-violet-50 rounded-lg transition-colors"
+                           title="Afficher le QR code"
+                         >
+                           <QrCode className="w-4 h-4" />
+                         </button>
+
                          {canManage ? (
                            <>
                             <button
@@ -171,7 +241,7 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                             >
                                 <Pencil className="w-4 h-4" />
                             </button>
-                             <button 
+                             <button
                                 onClick={(e) => { e.stopPropagation(); onDeleteItem(item.id); }}
                                 className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                                 title="Supprimer l'article"
@@ -180,8 +250,8 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                              </button>
                            </>
                          ) : (
-                           <button 
-                             className="p-1.5 text-slate-200 cursor-not-allowed" 
+                           <button
+                             className="p-1.5 text-slate-200 cursor-not-allowed"
                              title="Lecture seule"
                            >
                              <Lock className="w-4 h-4" />
@@ -202,6 +272,57 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
           </tbody>
         </table>
       </div>
+
+      {/* Modal projet */}
+      {pendingUpdate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm"
+          onClick={() => { setPendingUpdate(null); setPendingProject(''); }}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm mx-4 animate-in zoom-in-95 duration-150"
+            onClick={e => e.stopPropagation()}
+          >
+            <h3 className="font-bold text-slate-800 text-base mb-1">
+              {pendingUpdate.delta > 0 ? 'Ajout au stock' : 'Retrait du stock'}
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">
+              {items.find(i => i.id === pendingUpdate.itemId)?.name}
+            </p>
+            <div className="space-y-1">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                Projet / Motif (optionnel)
+              </label>
+              <input
+                autoFocus
+                type="text"
+                placeholder="Ex: Projet robotique, Classe 1ère STI2D..."
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 outline-none"
+                value={pendingProject}
+                onChange={e => setPendingProject(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') confirmUpdate();
+                  if (e.key === 'Escape') { setPendingUpdate(null); setPendingProject(''); }
+                }}
+              />
+            </div>
+            <div className="flex gap-2 mt-5">
+              <button
+                onClick={() => { setPendingUpdate(null); setPendingProject(''); }}
+                className="flex-1 py-2 text-slate-500 hover:bg-slate-100 rounded-xl text-sm font-medium transition-colors"
+              >
+                Annuler
+              </button>
+              <button
+                onClick={confirmUpdate}
+                className="flex-1 py-2 bg-slate-900 text-white rounded-xl text-sm font-bold hover:bg-slate-800 transition-colors"
+              >
+                Confirmer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

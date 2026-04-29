@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
 import InventoryList from './components/InventoryList';
@@ -14,18 +14,32 @@ import ConfirmModal from './components/ConfirmModal';
 import SettingsModal from './components/SettingsModal';
 import LoginScreen from './components/LoginScreen';
 import AIAssistant from './components/AIAssistant';
-import { InventoryItem, StockMovementType, StockHistoryEntry, TeamMember, Machine, MaintenanceTicket, MachineStatus } from './types';
+import LoanPanel from './components/LoanPanel';
+import ReservationPanel from './components/ReservationPanel';
+import OrderPanel from './components/OrderPanel';
+import QRModal from './components/QRModal';
+import { InventoryItem, StockMovementType, StockHistoryEntry, TeamMember, Machine, MaintenanceTicket, MachineStatus, LoanRecord, Reservation, ReservationStatus } from './types';
+import {
+  byRole, findByName,
+  notifyReservationConfirmed, notifyReservationCancelled,
+  notifyMachineMaintenance, notifyMachineRestored,
+  notifyTicketAssigned, notifyTicketClosed,
+  notifyStockRestored, notifyLowStock,
+  notifyLoanCreated, notifyLoanOverdue, notifyLoanDueTomorrow,
+} from './services/notificationService';
 import { useDataProvider } from './hooks/useDataProvider';
 import { Plus, Loader2, AlertCircle } from 'lucide-react';
 
 const App: React.FC = () => {
   const [currentView, setCurrentView] = useState('dashboard');
   
-  const { 
+  const {
     items, setItems, deleteItem,
     machines, setMachines, deleteMachine,
     maintenanceTickets, setMaintenanceTickets,
     teamMembers, setTeamMembers, deleteMember,
+    loans, setLoans,
+    reservations, setReservations,
     isLoading, error, settings, supabase, updateSettings, refreshData
   } = useDataProvider();
 
@@ -37,6 +51,7 @@ const App: React.FC = () => {
   const [historyItem, setHistoryItem] = useState<InventoryItem | null>(null);
   const [currentUser, setCurrentUser] = useState<TeamMember | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [qrItem, setQrItem] = useState<InventoryItem | null>(null);
 
   // Gestion de l'authentification
   useEffect(() => {
@@ -95,7 +110,21 @@ const App: React.FC = () => {
   const handleLogout = async () => {
     if (supabase) await supabase.auth.signOut();
     setCurrentUser(null);
+    j1CheckedRef.current = false;
   };
+
+  // Rappel J-1 : vérifie une fois par session les prêts à rendre demain
+  const j1CheckedRef = useRef(false);
+  useEffect(() => {
+    if (!currentUser || isLoading || j1CheckedRef.current) return;
+    j1CheckedRef.current = true;
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowStr = tomorrow.toISOString().split('T')[0];
+    loans
+      .filter(l => !l.returnedAt && l.expectedReturn === tomorrowStr)
+      .forEach(l => notifyLoanDueTomorrow(byRole(teamMembers, ['Admin']), l.borrowerName, l.itemName, l.expectedReturn, settings));
+  }, [currentUser?.id, isLoading]);
 
   const [confirmModal, setConfirmModal] = useState({
     isOpen: false,
@@ -105,19 +134,26 @@ const App: React.FC = () => {
     isDestructive: true
   });
 
-  const createHistoryEntry = (type: StockMovementType, change: number, remaining: number, user: string): StockHistoryEntry => ({
+  const createHistoryEntry = (type: StockMovementType, change: number, remaining: number, user: string, project?: string): StockHistoryEntry => ({
     id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
     date: new Date().toISOString(),
-    type, quantityChange: change, remainingQuantity: remaining, user
+    type, quantityChange: change, remainingQuantity: remaining, user,
+    ...(project ? { project } : {})
   });
 
-  const handleUpdateQuantity = (id: string, delta: number) => {
+  const handleUpdateQuantity = (id: string, delta: number, project?: string) => {
     if (!currentUser?.canManageStock) return;
     const updatedItems = items.map(item => {
       if (item.id === id) {
         const newQuantity = Math.max(0, item.quantity + delta);
-        if (newQuantity === item.quantity) return item; 
-        const historyEntry = createHistoryEntry(delta > 0 ? StockMovementType.ADDITION : StockMovementType.REMOVAL, delta, newQuantity, currentUser.name);
+        if (newQuantity === item.quantity) return item;
+        const historyEntry = createHistoryEntry(delta > 0 ? StockMovementType.ADDITION : StockMovementType.REMOVAL, delta, newQuantity, currentUser.name, project);
+        if (delta > 0 && item.quantity <= item.minQuantity && newQuantity > item.minQuantity) {
+          notifyStockRestored(byRole(teamMembers, ['Admin', 'Membre']), item.name, newQuantity, settings);
+        }
+        if (delta < 0 && item.quantity > item.minQuantity && newQuantity <= item.minQuantity && newQuantity > 0) {
+          notifyLowStock(byRole(teamMembers, ['Admin']), item.name, newQuantity, item.minQuantity, settings);
+        }
         return { ...item, quantity: newQuantity, lastUpdated: new Date().toISOString().split('T')[0], history: [...item.history, historyEntry] };
       }
       return item;
@@ -148,18 +184,62 @@ const App: React.FC = () => {
   const handleAddTicket = (t: Omit<MaintenanceTicket, 'id' | 'dateCreated' | 'status'>) => {
       setMaintenanceTickets([{ ...t, id: 'mt' + Date.now(), dateCreated: new Date().toISOString(), status: 'Open' }, ...maintenanceTickets]);
       setMachines(machines.map(m => m.id === t.machineId ? { ...m, status: MachineStatus.MAINTENANCE_REQ } : m));
+      // Notifier tous les membres + stagiaires qu'une machine est en maintenance
+      notifyMachineMaintenance(byRole(teamMembers, ['Admin', 'Membre', 'Stagiaire']), t.machineName, t.description, settings);
+      // Notifier le membre assigné
+      if (t.assignedToId) {
+        const assignee = teamMembers.find(m => m.id === t.assignedToId);
+        if (assignee) notifyTicketAssigned(assignee, t.machineName, t.description, settings);
+      }
   };
 
   const handleUpdateTicket = (id: string, updates: Partial<MaintenanceTicket>) => {
       setMaintenanceTickets(maintenanceTickets.map(t => t.id === id ? { ...t, ...updates } : t));
       if (updates.status === 'Done') {
           const ticket = maintenanceTickets.find(t => t.id === id);
-          if (ticket) setMachines(machines.map(m => m.id === ticket.machineId ? { ...m, status: MachineStatus.OPERATIONAL } : m));
+          if (ticket) {
+            setMachines(machines.map(m => m.id === ticket.machineId ? { ...m, status: MachineStatus.OPERATIONAL } : m));
+            // Notifier admins + membres que la machine est de retour
+            notifyMachineRestored(byRole(teamMembers, ['Admin', 'Membre', 'Stagiaire']), ticket.machineName, settings);
+            notifyTicketClosed(byRole(teamMembers, ['Admin']), ticket.machineName, updates.performedBy || '', updates.notes || '', settings);
+          }
       }
   };
 
   const handleAddMember = (m: Omit<TeamMember, 'id'>) => setTeamMembers([...teamMembers, { ...m, id: 'u' + Date.now() }]);
   const handleUpdateMember = (id: string, upd: Partial<TeamMember>) => setTeamMembers(teamMembers.map(m => m.id === id ? { ...m, ...upd } : m));
+
+  // Loans
+  const handleAddLoan = (loan: Omit<LoanRecord, 'id'>) => {
+    setLoans([{ ...loan, id: 'l' + Date.now() }, ...loans]);
+    // Notifier l'emprunteur s'il est dans l'équipe
+    const borrower = findByName(teamMembers, loan.borrowerName);
+    if (borrower) notifyLoanCreated(borrower, loan.itemName, loan.quantity, loan.expectedReturn, settings);
+    // Vérifier les prêts en retard existants et notifier les admins
+    const today = new Date().toISOString().split('T')[0];
+    loans.filter(l => !l.returnedAt && l.expectedReturn < today).forEach(l => {
+      notifyLoanOverdue(byRole(teamMembers, ['Admin']), l.borrowerName, l.itemName, l.expectedReturn, settings);
+    });
+  };
+  const handleReturnLoan = (id: string) =>
+    setLoans(loans.map(l => l.id === id ? { ...l, returnedAt: new Date().toISOString() } : l));
+
+  // Reservations
+  const handleAddReservation = (r: Omit<Reservation, 'id'>) =>
+    setReservations([{ ...r, id: 'r' + Date.now() }, ...reservations]);
+  const handleUpdateReservationStatus = (id: string, status: ReservationStatus) => {
+    const reservation = reservations.find(r => r.id === id);
+    setReservations(reservations.map(r => r.id === id ? { ...r, status } : r));
+    if (reservation) {
+      const member = findByName(teamMembers, reservation.reservedBy);
+      if (member) {
+        if (status === 'Confirmée')
+          notifyReservationConfirmed(member, reservation.machineName, reservation.dateStart, reservation.dateEnd, settings);
+        if (status === 'Annulée')
+          notifyReservationCancelled(member, reservation.machineName, reservation.dateStart, settings);
+      }
+    }
+  };
   const handleUpdateMemberDetails = (m: TeamMember) => setTeamMembers(teamMembers.map(old => old.id === m.id ? m : old));
 
   const handleDeleteMember = (id: string) => {
@@ -212,6 +292,9 @@ const App: React.FC = () => {
             <h1 className="text-3xl font-black text-slate-800 tracking-tight">
                 {currentView === 'dashboard' && 'Dashboard'}
                 {currentView === 'inventory' && 'Inventaire'}
+                {currentView === 'loans' && 'Prêts & Emprunts'}
+                {currentView === 'reservations' && 'Réservations Machines'}
+                {currentView === 'orders' && 'Bon de Commande'}
                 {currentView === 'machines' && 'Équipements'}
                 {currentView === 'maintenance' && 'Maintenance'}
                 {currentView === 'team' && 'Équipe SII'}
@@ -226,8 +309,11 @@ const App: React.FC = () => {
           )}
         </div>
         <div className="flex-1 overflow-y-auto custom-scrollbar pr-2">
-            {currentView === 'dashboard' && <Dashboard items={items} machines={machines} />}
-            {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} currentUser={currentUser} />}
+            {currentView === 'dashboard' && <Dashboard items={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} onChangeView={setCurrentView} />}
+            {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} currentUser={currentUser} />}
+            {currentView === 'loans' && <LoanPanel loans={loans} items={items} members={teamMembers} currentUser={currentUser} onAddLoan={handleAddLoan} onReturnLoan={handleReturnLoan} />}
+            {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} />}
+            {currentView === 'orders' && <OrderPanel items={items} />}
             {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} currentUser={currentUser} />}
             {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}
             {currentView === 'team' && <TeamList members={teamMembers} onAddMember={handleAddMember} onUpdateMember={handleUpdateMember} onDeleteMember={handleDeleteMember} onEditMember={setEditingMember} currentUser={currentUser} settings={settings} />}
@@ -241,6 +327,7 @@ const App: React.FC = () => {
       <ItemHistoryModal isOpen={!!historyItem} item={historyItem} onClose={() => setHistoryItem(null)} />
       <ConfirmModal isOpen={confirmModal.isOpen} title={confirmModal.title} message={confirmModal.message} onConfirm={confirmModal.onConfirm} onClose={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))} isDestructive={confirmModal.isDestructive} />
       <SettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} settings={settings} onSave={updateSettings} onUpload={async () => {}} onDownload={async () => {}} />
+      <QRModal isOpen={!!qrItem} onClose={() => setQrItem(null)} items={items} displayItem={qrItem} />
     </div>
   );
 };

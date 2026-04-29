@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { InventoryItem, TeamMember, AppSettings, Machine, MaintenanceTicket } from '../types';
+import { InventoryItem, TeamMember, AppSettings, Machine, MaintenanceTicket, LoanRecord, Reservation } from '../types';
 import { INITIAL_INVENTORY, INITIAL_TEAM, INITIAL_MACHINES, INITIAL_MAINTENANCE } from '../services/mockData';
 
 const SETTINGS_KEY = 'fabstock_settings';
@@ -51,6 +51,8 @@ export function useDataProvider() {
   const [machines, setMachines] = useState<Machine[]>([]);
   const [maintenanceTickets, setMaintenanceTickets] = useState<MaintenanceTicket[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const [loans, setLoans] = useState<LoanRecord[]>([]);
+  const [reservations, setReservations] = useState<Reservation[]>([]);
   
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +99,19 @@ export function useDataProvider() {
         setMachines(fMachines);
         setMaintenanceTickets(fTickets);
         setTeamMembers(fTeam);
+
+        // Loans & reservations — tables optionnelles (créées séparément)
+        try {
+            const [fLoans, fReservations] = await Promise.all([
+                fetchData('loans'),
+                fetchData('reservations')
+            ]);
+            setLoans(fLoans);
+            setReservations(fReservations);
+        } catch {
+            // Tables pas encore créées — on ignore silencieusement
+        }
+
         setError(null);
     } catch (e: any) {
         console.error("Sync Error:", e);
@@ -146,7 +161,8 @@ export function useDataProvider() {
   };
 
   return {
-    items, machines, maintenanceTickets, teamMembers, isLoading, error, settings, supabase, updateSettings, refreshData,
+    items, machines, maintenanceTickets, teamMembers, loans, reservations,
+    isLoading, error, settings, supabase, updateSettings, refreshData,
     setItems: (data: InventoryItem[]) => persistData(data, setItems, 'inventory'),
     deleteItem: (id: string, data: InventoryItem[]) => deleteData(id, data, setItems, 'inventory'),
     setMachines: (data: Machine[]) => persistData(data, setMachines, 'machines'),
@@ -155,5 +171,7 @@ export function useDataProvider() {
     deleteTicket: (id: string, data: MaintenanceTicket[]) => deleteData(id, data, setMaintenanceTickets, 'maintenance'),
     setTeamMembers: (data: TeamMember[]) => persistData(data, setTeamMembers, 'team'),
     deleteMember: (id: string, data: TeamMember[]) => deleteData(id, data, setTeamMembers, 'team'),
+    setLoans: (data: LoanRecord[]) => persistData(data, setLoans, 'loans'),
+    setReservations: (data: Reservation[]) => persistData(data, setReservations, 'reservations'),
   };
 }

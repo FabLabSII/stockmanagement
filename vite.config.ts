@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
 
   return {
-    base: '/fablab/', // 👈 IMPORTANT pour GitHub Pages
+    base: '/', // Firebase Hosting sert depuis la racine
 
     server: {
       port: 3000,

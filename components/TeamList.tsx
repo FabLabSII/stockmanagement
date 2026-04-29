@@ -18,7 +18,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
   const [isAdding, setIsAdding] = useState(false);
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberEmail, setNewMemberEmail] = useState('');
-  const [newMemberRole] = useState<'Admin' | 'Membre' | 'Stagiaire'>('Membre');
+  const [newMemberRole, setNewMemberRole] = useState<'Admin' | 'Membre' | 'Stagiaire' | 'Élève'>('Membre');
   const [isSending, setIsSending] = useState(false);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{type: 'success' | 'error' | 'warning', text: string} | null>(null);
@@ -82,7 +82,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
           name: newMemberName,
           email: emailToInvite,
           role: newMemberRole,
-          canManageStock: newMemberRole !== 'Stagiaire',
+          canManageStock: newMemberRole !== 'Stagiaire' && newMemberRole !== 'Élève',
           avatarColor: randomColor
         });
 
@@ -140,14 +140,24 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
                     <p className="font-medium">{statusMsg.text}</p>
                 </div>
             )}
-            <form onSubmit={handleAddSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+            <form onSubmit={handleAddSubmit} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
               <div className="space-y-1">
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Nom Complet</label>
                 <input required type="text" className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Email SII</label>
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Email</label>
                 <input required type="email" className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm" value={newMemberEmail} onChange={(e) => setNewMemberEmail(e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Rôle</label>
+                <select className="w-full px-4 py-2 border border-slate-200 rounded-xl text-sm bg-white"
+                  value={newMemberRole} onChange={(e) => setNewMemberRole(e.target.value as 'Admin' | 'Membre' | 'Stagiaire' | 'Élève')}>
+                  <option value="Admin">Admin</option>
+                  <option value="Membre">Membre</option>
+                  <option value="Stagiaire">Stagiaire</option>
+                  <option value="Élève">Élève</option>
+                </select>
               </div>
               <div className="flex justify-end">
                  <button type="submit" disabled={isSending} className="w-full flex items-center justify-center gap-2 px-6 py-2 bg-slate-900 text-white rounded-xl font-bold text-sm hover:bg-slate-800 disabled:opacity-50">

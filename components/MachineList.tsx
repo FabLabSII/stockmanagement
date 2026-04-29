@@ -1,7 +1,7 @@
 
 import React, { useState } from 'react';
 import { Machine, MachineStatus, TeamMember, FabLabLocation } from '../types';
-import { Printer, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil } from 'lucide-react';
+import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus } from 'lucide-react';
 
 interface MachineListProps {
   machines: Machine[];
@@ -12,36 +12,55 @@ interface MachineListProps {
   currentUser: TeamMember;
 }
 
-const MachineList: React.FC<MachineListProps> = ({ machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, currentUser }) => {
+const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const MAX = 800;
+      const ratio = Math.min(MAX / img.width, MAX / img.height, 1);
+      canvas.width  = Math.round(img.width  * ratio);
+      canvas.height = Math.round(img.height * ratio);
+      canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
+      callback(canvas.toDataURL('image/jpeg', 0.75));
+    };
+    img.src = e.target?.result as string;
+  };
+  reader.readAsDataURL(file);
+};
+
+const MachineList: React.FC<MachineListProps> = ({
+  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, currentUser
+}) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  
   const [newMachine, setNewMachine] = useState<Partial<Machine>>({
     status: MachineStatus.OPERATIONAL,
-    location: FabLabLocation.TLE
+    location: FabLabLocation.TLE,
   });
 
-  const filteredMachines = machines.filter(m => 
-    m.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+  const filteredMachines = machines.filter(m =>
+    m.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     m.model.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const getStatusColor = (status: MachineStatus) => {
     switch (status) {
-      case MachineStatus.OPERATIONAL: return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+      case MachineStatus.OPERATIONAL:     return 'bg-emerald-100 text-emerald-800 border-emerald-200';
       case MachineStatus.MAINTENANCE_REQ: return 'bg-amber-100 text-amber-800 border-amber-200';
-      case MachineStatus.IN_MAINTENANCE: return 'bg-blue-100 text-blue-800 border-blue-200';
-      case MachineStatus.BROKEN: return 'bg-rose-100 text-rose-800 border-rose-200';
-      default: return 'bg-gray-100 text-gray-800';
+      case MachineStatus.IN_MAINTENANCE:  return 'bg-blue-100 text-blue-800 border-blue-200';
+      case MachineStatus.BROKEN:          return 'bg-rose-100 text-rose-800 border-rose-200';
+      default:                            return 'bg-gray-100 text-gray-800';
     }
   };
 
   const getStatusIcon = (status: MachineStatus) => {
     switch (status) {
-      case MachineStatus.OPERATIONAL: return <CheckCircle className="w-4 h-4" />;
-      case MachineStatus.MAINTENANCE_REQ: return <AlertTriangle className="w-4 h-4" />;
-      case MachineStatus.IN_MAINTENANCE: return <PenTool className="w-4 h-4" />;
-      case MachineStatus.BROKEN: return <X className="w-4 h-4" />;
+      case MachineStatus.OPERATIONAL:     return <CheckCircle className="w-3.5 h-3.5" />;
+      case MachineStatus.MAINTENANCE_REQ: return <AlertTriangle className="w-3.5 h-3.5" />;
+      case MachineStatus.IN_MAINTENANCE:  return <PenTool className="w-3.5 h-3.5" />;
+      case MachineStatus.BROKEN:          return <X className="w-3.5 h-3.5" />;
     }
   };
 
@@ -49,11 +68,13 @@ const MachineList: React.FC<MachineListProps> = ({ machines, onAddMachine, onDel
     e.preventDefault();
     if (!newMachine.name || !newMachine.model) return;
     onAddMachine({
-      name: newMachine.name,
-      model: newMachine.model,
-      status: newMachine.status || MachineStatus.OPERATIONAL,
-      location: newMachine.location || FabLabLocation.TLE,
-      serialNumber: newMachine.serialNumber
+      name:         newMachine.name,
+      model:        newMachine.model,
+      status:       newMachine.status || MachineStatus.OPERATIONAL,
+      location:     newMachine.location || FabLabLocation.TLE,
+      serialNumber: newMachine.serialNumber,
+      image:        newMachine.image,
+      notes:        newMachine.notes,
     });
     setIsModalOpen(false);
     setNewMachine({ status: MachineStatus.OPERATIONAL, location: FabLabLocation.TLE });
@@ -63,123 +84,227 @@ const MachineList: React.FC<MachineListProps> = ({ machines, onAddMachine, onDel
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-           <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-             <Printer className="w-6 h-6 text-indigo-600" />
-             Parc Machines
-           </h2>
-           <p className="text-slate-500 text-sm">Gestion des équipements et suivi d'état.</p>
+          <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
+            <Cpu className="w-6 h-6 text-indigo-600" />
+            Parc Machines
+          </h2>
+          <p className="text-slate-500 text-sm">Gestion des équipements et suivi d'état.</p>
         </div>
-        
+
         <div className="flex gap-3">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
-              <input 
-                type="text" 
-                placeholder="Rechercher une machine..." 
-                className="pl-10 pr-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none w-full sm:w-64"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
-            </div>
-            {currentUser.canManageStock && (
-              <button 
-                onClick={() => setIsModalOpen(true)}
-                className="bg-slate-900 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-slate-800 transition-colors shadow-lg shadow-slate-900/10"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Ajouter</span>
-              </button>
-            )}
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
+            <input
+              type="text"
+              placeholder="Rechercher une machine..."
+              className="pl-10 pr-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none w-full sm:w-64"
+              value={searchTerm}
+              onChange={e => setSearchTerm(e.target.value)}
+            />
+          </div>
+          {currentUser.canManageStock && (
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="bg-slate-900 text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:bg-slate-800 transition-colors shadow-lg shadow-slate-900/10"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Ajouter</span>
+            </button>
+          )}
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {filteredMachines.length === 0 && (
+          <div className="col-span-3 text-center py-16 text-slate-400">
+            <Cpu className="w-12 h-12 mx-auto mb-3 opacity-20" />
+            <p>Aucune machine enregistrée.</p>
+          </div>
+        )}
         {filteredMachines.map(machine => (
-          <div key={machine.id} className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden hover:shadow-md transition-shadow group flex flex-col">
-            <div className="p-6 flex-1">
-              <div className="flex justify-between items-start mb-4">
-                <div className={`p-3 rounded-lg ${machine.status === MachineStatus.OPERATIONAL ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-50 text-slate-600'}`}>
-                   <Printer className="w-8 h-8" />
+          <div key={machine.id}
+            className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden hover:shadow-md transition-shadow flex flex-col group">
+
+            {/* Photo ou en-tête couleur */}
+            {machine.image ? (
+              <div className="relative h-40 bg-slate-100 overflow-hidden">
+                <img src={machine.image} alt={machine.name} className="w-full h-full object-cover" />
+                {/* Overlay : statut + édition */}
+                <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border backdrop-blur-sm bg-white/90 ${getStatusColor(machine.status)}`}>
+                    {getStatusIcon(machine.status)}
+                    {machine.status}
+                  </span>
+                  {currentUser.canManageStock && (
+                    <button
+                      onClick={() => onEditMachine?.(machine)}
+                      className="p-1.5 bg-white/90 backdrop-blur-sm text-slate-600 hover:text-blue-600 rounded-lg border border-white/50 transition-colors"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-                <div className="flex items-center gap-2">
-                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusColor(machine.status)}`}>
+              </div>
+            ) : (
+              <div className={`px-5 pt-5 pb-4 ${machine.status === MachineStatus.OPERATIONAL ? 'bg-gradient-to-br from-indigo-50 to-white' : 'bg-slate-50'}`}>
+                <div className="flex justify-between items-start">
+                  <div className={`p-3 rounded-xl ${machine.status === MachineStatus.OPERATIONAL ? 'bg-indigo-100 text-indigo-600' : 'bg-slate-200 text-slate-500'}`}>
+                    <Cpu className="w-7 h-7" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${getStatusColor(machine.status)}`}>
                       {getStatusIcon(machine.status)}
                       {machine.status}
                     </span>
                     {currentUser.canManageStock && (
-                        <button onClick={() => onEditMachine && onEditMachine(machine)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
-                            <Pencil className="w-4 h-4" />
-                        </button>
+                      <button
+                        onClick={() => onEditMachine?.(machine)}
+                        className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
                     )}
+                  </div>
                 </div>
               </div>
-              <h3 className="text-lg font-bold text-slate-800">{machine.name}</h3>
-              <p className="text-sm text-slate-500 mb-4">{machine.model}</p>
-              <div className="space-y-2 text-sm text-slate-600 mb-6">
+            )}
+
+            {/* Corps */}
+            <div className="p-5 flex-1">
+              <h3 className="text-base font-bold text-slate-800">{machine.name}</h3>
+              <p className="text-sm text-slate-500 mb-3">{machine.model}</p>
+              <div className="space-y-1.5 text-sm text-slate-600">
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Emplacement:</span>
-                  <span className="font-medium">{machine.location}</span>
+                  <span className="text-slate-400 text-xs">Emplacement</span>
+                  <span className="font-medium text-xs">{machine.location}</span>
                 </div>
                 {machine.serialNumber && (
-                   <div className="flex justify-between">
-                    <span className="text-slate-400">S/N:</span>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400 text-xs">N° de série</span>
                     <span className="font-mono text-xs">{machine.serialNumber}</span>
                   </div>
                 )}
+                {machine.notes && (
+                  <p className="text-xs text-slate-400 italic pt-1 truncate">{machine.notes}</p>
+                )}
               </div>
             </div>
+
+            {/* Pied */}
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex gap-2">
-                <button onClick={() => onRequestMaintenance(machine.id)} className="flex-1 py-2 px-3 bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 shadow-sm">
-                  <PenTool className="w-4 h-4" /> Maintenance
+              <button
+                onClick={() => onRequestMaintenance(machine.id)}
+                className="flex-1 py-2 px-3 bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 shadow-sm"
+              >
+                <PenTool className="w-4 h-4" /> Maintenance
+              </button>
+              {currentUser.canManageStock && (
+                <button
+                  onClick={() => onDeleteMachine(machine.id)}
+                  className="p-2 bg-white text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 rounded-lg transition-colors shadow-sm"
+                >
+                  <X className="w-4 h-4" />
                 </button>
-                {currentUser.canManageStock && (
-                  <button onClick={() => onDeleteMachine(machine.id)} className="p-2 bg-white text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 rounded-lg transition-colors shadow-sm">
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
+              )}
             </div>
           </div>
         ))}
       </div>
 
+      {/* Modal Ajouter machine */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="p-6 border-b border-slate-100 flex justify-between items-center">
-              <h3 className="font-bold text-lg text-slate-800">Ajouter une machine</h3>
-              <button onClick={() => setIsModalOpen(false)}><X className="w-5 h-5 text-slate-400" /></button>
+              <h3 className="font-bold text-lg text-slate-800 flex items-center gap-2">
+                <Cpu className="w-5 h-5 text-indigo-600" /> Ajouter une machine
+              </h3>
+              <button onClick={() => setIsModalOpen(false)}>
+                <X className="w-5 h-5 text-slate-400 hover:text-slate-600" />
+              </button>
             </div>
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto max-h-[70vh]">
+
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Nom</label>
-                <input required type="text" className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={newMachine.name || ''} onChange={e => setNewMachine({...newMachine, name: e.target.value})} placeholder="ex: Imprimante 3D #1" />
+                <input required type="text"
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  value={newMachine.name || ''}
+                  onChange={e => setNewMachine({ ...newMachine, name: e.target.value })}
+                  placeholder="Ex : Imprimante 3D #1" />
               </div>
+
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Modèle</label>
-                    <input required type="text" className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={newMachine.model || ''} onChange={e => setNewMachine({...newMachine, model: e.target.value})} placeholder="ex: MK3S" />
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Modèle</label>
+                  <input required type="text"
+                    className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    value={newMachine.model || ''}
+                    onChange={e => setNewMachine({ ...newMachine, model: e.target.value })}
+                    placeholder="Ex : Prusa MK3S" />
                 </div>
                 <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Emplacement</label>
-                    <select 
-                      className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
-                      value={newMachine.location}
-                      onChange={(e) => setNewMachine({...newMachine, location: e.target.value})}
-                    >
-                      {Object.values(FabLabLocation).map(loc => (
-                        <option key={loc} value={loc}>{loc}</option>
-                      ))}
-                    </select>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Emplacement</label>
+                  <select
+                    className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
+                    value={newMachine.location}
+                    onChange={e => setNewMachine({ ...newMachine, location: e.target.value })}
+                  >
+                    {Object.values(FabLabLocation).map(loc => (
+                      <option key={loc} value={loc}>{loc}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
-               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Numéro de Série</label>
-                <input type="text" className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={newMachine.serialNumber || ''} onChange={e => setNewMachine({...newMachine, serialNumber: e.target.value})} />
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Numéro de série</label>
+                <input type="text"
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  value={newMachine.serialNumber || ''}
+                  onChange={e => setNewMachine({ ...newMachine, serialNumber: e.target.value })} />
               </div>
-              
-              <div className="pt-4 flex justify-end gap-3">
-                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border rounded-lg">Annuler</button>
-                 <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg">Ajouter</button>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Notes / Description</label>
+                <textarea rows={2}
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none resize-none"
+                  value={newMachine.notes || ''}
+                  onChange={e => setNewMachine({ ...newMachine, notes: e.target.value })}
+                  placeholder="Caractéristiques, instructions, fournisseur..." />
+              </div>
+
+              {/* Photo */}
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-2">
+                  <ImagePlus className="w-4 h-4 text-slate-400" /> Photo (optionnel)
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={e => {
+                    const file = e.target.files?.[0];
+                    if (file) resizeImage(file, dataUrl => setNewMachine({ ...newMachine, image: dataUrl }));
+                  }}
+                  className="w-full text-sm text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
+                />
+                {newMachine.image && (
+                  <div className="mt-2 relative inline-block">
+                    <img src={newMachine.image} alt="Aperçu" className="h-24 rounded-lg object-cover border border-slate-200" />
+                    <button type="button"
+                      onClick={() => setNewMachine({ ...newMachine, image: undefined })}
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-rose-500 text-white rounded-full flex items-center justify-center hover:bg-rose-600">
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-4 flex justify-end gap-3 border-t border-slate-100">
+                <button type="button" onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50">Annuler</button>
+                <button type="submit"
+                  className="px-6 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 font-semibold">Ajouter</button>
               </div>
             </form>
           </div>
