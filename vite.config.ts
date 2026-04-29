@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
 
   return {
-    base: '/', // Firebase Hosting sert depuis la racine
+    base: process.env.VITE_BASE_PATH ?? '/',
 
     server: {
       port: 3000,

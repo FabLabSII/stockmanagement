@@ -33,6 +33,8 @@ jobs:
         run: npm install
       - name: Build
         run: npm run build
+        env:
+          VITE_BASE_PATH: /stockmanagement/
       - name: Setup Pages
         uses: actions/configure-pages@v4
       - name: Upload artifact
