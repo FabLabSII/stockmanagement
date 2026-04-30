@@ -18,17 +18,41 @@ Deno.serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
     )
 
-    const { data, error } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
-      redirectTo: redirectTo || 'https://fablabsii.web.app',
+    const redirect = redirectTo || 'https://fablabsii.web.app'
+
+    // Tentative d'invitation (nouvel utilisateur)
+    const { data: inviteData, error: inviteError } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
+      redirectTo: redirect,
       data: { full_name: name ?? '', role: role ?? 'Membre' },
     })
 
-    if (error) throw error
+    if (!inviteError) {
+      return new Response(JSON.stringify({ user: inviteData.user, type: 'invite' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 200,
+      })
+    }
 
-    return new Response(JSON.stringify({ user: data.user }), {
+    // Utilisateur déjà existant → envoyer un lien de récupération
+    const alreadyExists = inviteError.message.toLowerCase().includes('already')
+      || inviteError.message.toLowerCase().includes('registered')
+      || inviteError.message.toLowerCase().includes('exists')
+
+    if (!alreadyExists) throw inviteError
+
+    const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+      type: 'recovery',
+      email,
+      options: { redirectTo: redirect },
+    })
+
+    if (linkError) throw linkError
+
+    return new Response(JSON.stringify({ user: linkData.user, type: 'recovery' }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       status: 200,
     })
+
   } catch (err: any) {
     return new Response(JSON.stringify({ error: err.message }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
