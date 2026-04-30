@@ -60,9 +60,10 @@ const App: React.FC = () => {
         return;
     }
 
-    // Détecter un lien d'invitation/récupération dans l'URL avant toute résolution
-    const urlParams = new URLSearchParams(window.location.search);
-    const urlType = urlParams.get('type');
+    // Détecter un lien d'invitation/récupération dans l'URL (query params OU hash)
+    const urlParams  = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.substring(1));
+    const urlType = urlParams.get('type') || hashParams.get('type');
     if (urlType === 'invite' || urlType === 'recovery') {
         sessionStorage.setItem('awaitingPasswordSetup', urlType);
     }
@@ -272,12 +273,13 @@ const App: React.FC = () => {
   if (!currentUser) {
       return (
           <>
-            <LoginScreen 
+            <LoginScreen
                 settings={settings}
                 teamMembers={teamMembers}
                 onLoginSuccess={setCurrentUser}
                 onOpenSettings={() => setIsSettingsModalOpen(true)}
                 onSaveSettings={updateSettings}
+                supabase={supabase}
             />
             <SettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} settings={settings} onSave={updateSettings} onUpload={async () => {}} onDownload={async () => {}} />
           </>

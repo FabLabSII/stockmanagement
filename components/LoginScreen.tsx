@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import React, { useState, useEffect } from 'react';
+import { SupabaseClient } from '@supabase/supabase-js';
 import { AppSettings, TeamMember } from '../types';
 import { Mail, ArrowRight, Loader2, AlertCircle, Lock, CheckCircle2, Cpu, Settings } from 'lucide-react';
 
@@ -9,9 +9,10 @@ interface LoginScreenProps {
   onLoginSuccess: (member: TeamMember) => void;
   onOpenSettings: () => void;
   onSaveSettings?: (settings: AppSettings) => void;
+  supabase?: SupabaseClient | null;
 }
 
-const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings }) => {
+const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings, supabase }) => {
   const [authMode, setAuthMode] = useState<'login' | 'reset' | 'update-password' | 'accept-invite'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,11 +22,6 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings }) =
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const isConfigured = !!(settings.supabaseUrl && settings.supabaseKey && settings.supabaseUrl.startsWith('http'));
-
-  const supabase = useMemo(() => {
-    if (!isConfigured) return null;
-    return createClient(settings.supabaseUrl, settings.supabaseKey);
-  }, [settings.supabaseUrl, settings.supabaseKey, isConfigured]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -46,27 +42,34 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings }) =
         return;
       }
 
-      const type      = searchParams.get('type')       || hashParams.get('type');
-      const tokenHash = searchParams.get('token_hash') || hashParams.get('access_token');
+      const type = searchParams.get('type') || hashParams.get('type');
+      // Uniquement le token_hash PKCE depuis les query params — jamais l'access_token JWT du hash
+      const tokenHash = searchParams.get('token_hash');
 
       if (!type) return;
 
       if (type === 'invite') {
         if (tokenHash) {
+          // Flux PKCE : vérifier le token OTP
           sessionStorage.setItem('awaitingPasswordSetup', '1');
           const { error: verifyErr } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'invite' });
           if (verifyErr) {
             sessionStorage.removeItem('awaitingPasswordSetup');
             setError("Lien d'invitation invalide ou expiré."); return;
           }
+        } else {
+          // Flux implicite : la session est déjà établie par le client Supabase depuis le hash
+          sessionStorage.setItem('awaitingPasswordSetup', '1');
         }
         setAuthMode('accept-invite');
         window.history.replaceState({}, document.title, window.location.pathname);
       } else if (type === 'recovery') {
         if (tokenHash) {
+          // Flux PKCE : vérifier le token OTP
           const { error: verifyErr } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
           if (verifyErr) { setError("Lien de récupération invalide ou expiré."); return; }
         }
+        // Flux implicite : session déjà établie
         setAuthMode('update-password');
         window.history.replaceState({}, document.title, window.location.pathname);
       }
@@ -93,9 +96,9 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings }) =
       }
       else if (authMode === 'update-password' || authMode === 'accept-invite') {
         if (password !== confirmPassword) throw new Error("Les deux mots de passe ne correspondent pas.");
+        sessionStorage.removeItem('awaitingPasswordSetup');
         const { error: updError } = await supabase.auth.updateUser({ password });
         if (updError) throw updError;
-        sessionStorage.removeItem('awaitingPasswordSetup');
         setSuccessMsg(authMode === 'accept-invite' ? "Mot de passe défini ! Bienvenue sur FabStock." : "Mot de passe mis à jour !");
         setTimeout(() => { setAuthMode('login'); }, 3000);
       }
