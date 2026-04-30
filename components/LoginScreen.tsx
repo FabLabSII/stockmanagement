@@ -33,6 +33,18 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings }) =
       const searchParams = new URLSearchParams(window.location.search);
       const hashParams   = new URLSearchParams(window.location.hash.substring(1));
 
+      // Erreur retournée par Supabase dans le hash
+      const hashError = hashParams.get('error_code') || hashParams.get('error');
+      if (hashError) {
+        if (hashError === 'otp_expired') {
+          setError("Ce lien d'invitation a expiré. Demandez à l'administrateur de renvoyer une invitation.");
+        } else {
+          setError(`Lien invalide : ${hashParams.get('error_description') || hashError}`);
+        }
+        window.history.replaceState({}, document.title, window.location.pathname);
+        return;
+      }
+
       const type      = searchParams.get('type')       || hashParams.get('type');
       const tokenHash = searchParams.get('token_hash') || hashParams.get('access_token');
 
