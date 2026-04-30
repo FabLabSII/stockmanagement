@@ -22,7 +22,6 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
   const [isSending, setIsSending] = useState(false);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{type: 'success' | 'error' | 'warning', text: string} | null>(null);
-  const [actionLink, setActionLink] = useState<{email: string, link: string} | null>(null);
   const resendCooldowns = useRef<Record<string, number>>({});
   
   const isAdmin = currentUser.role === 'Admin';
@@ -68,7 +67,6 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
     }
     setResendingId(member.id);
     setStatusMsg(null);
-    setActionLink(null);
     try {
       if (!settings?.supabaseUrl) throw new Error("URL Supabase manquante.");
       const redirectTo = window.location.origin + window.location.pathname.replace(/\/+$/, '');
@@ -84,12 +82,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
       const data = await res.json();
       if (!res.ok) throw new Error(`[${res.status}] ${data?.error ?? JSON.stringify(data)}`);
       resendCooldowns.current[member.id] = Date.now();
-      if (data.action_link) {
-        setActionLink({ email: member.email, link: data.action_link });
-        setStatusMsg({ type: 'warning', text: `Email non envoyé automatiquement. Copiez le lien ci-dessous et partagez-le avec ${member.email} :` });
-      } else {
-        setStatusMsg({ type: 'success', text: `Lien d'accès envoyé à ${member.email}` });
-      }
+      setStatusMsg({ type: 'success', text: `Lien d'accès envoyé à ${member.email}` });
     } catch (error: any) {
       setStatusMsg({ type: 'error', text: `Échec : ${error?.message || 'Erreur inconnue'}` });
     } finally {
@@ -167,25 +160,6 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
           }`}>
               {statusMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
               <p className="font-medium">{statusMsg.text}</p>
-          </div>
-        )}
-
-        {actionLink && (
-          <div className="mx-6 mb-4 p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs">
-            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Lien d'accès pour {actionLink.email}</p>
-            <div className="flex items-center gap-2">
-              <input
-                readOnly
-                value={actionLink.link}
-                className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-600 text-[11px] font-mono truncate"
-              />
-              <button
-                onClick={() => { navigator.clipboard.writeText(actionLink.link); setStatusMsg({ type: 'success', text: 'Lien copié !' }); }}
-                className="px-3 py-2 bg-indigo-600 text-white text-[10px] font-bold rounded-lg hover:bg-indigo-500 transition-colors whitespace-nowrap"
-              >
-                Copier
-              </button>
-            </div>
           </div>
         )}
 

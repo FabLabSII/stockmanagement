@@ -44,37 +44,20 @@ Deno.serve(async (req) => {
 
     const existing = users.find((u) => u.email?.toLowerCase() === email.toLowerCase())
 
-    // 3a. Jamais confirmé (n'a pas encore accepté l'invitation) → supprimer + réinviter
-    //     inviteUserByEmail envoie automatiquement l'email via Supabase/Resend
-    if (existing && !existing.email_confirmed_at) {
+    // Utilisateur existant (confirmé ou non) → supprimer + réinviter
+    // inviteUserByEmail envoie l'email automatiquement via Supabase/Resend (sans SMTP)
+    if (existing) {
       const { error: delError } = await supabaseAdmin.auth.admin.deleteUser(existing.id)
       if (delError) throw delError
-
-      const { data: newData, error: newError } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
-        redirectTo: redirect,
-        data: { full_name: name ?? '', role: role ?? 'Membre' },
-      })
-      if (newError) throw newError
-
-      return new Response(JSON.stringify({ user: newData.user, type: 'invite' }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        status: 200,
-      })
     }
 
-    // 3b. Compte confirmé (utilisateur actif) → générer un lien de récupération
-    //     L'admin peut le copier ou le transmettre manuellement
-    const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-      type: 'recovery',
-      email,
-      options: { redirectTo: redirect },
+    const { data: newData, error: newError } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
+      redirectTo: redirect,
+      data: { full_name: name ?? '', role: role ?? 'Membre' },
     })
-    if (linkError) throw linkError
+    if (newError) throw newError
 
-    return new Response(JSON.stringify({
-      type: 'recovery',
-      action_link: linkData.properties.action_link,
-    }), {
+    return new Response(JSON.stringify({ user: newData.user, type: 'invite' }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       status: 200,
     })
