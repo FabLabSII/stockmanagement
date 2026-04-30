@@ -118,7 +118,7 @@ create table maintenance ( id text primary key, data jsonb not null );
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
-                  <Mail className="w-3 h-3" /> Invitations EmailJS
+                  <Mail className="w-3 h-3" /> Notifications stock & prêts (EmailJS)
                 </h3>
               </div>
               <div className="space-y-4 bg-indigo-50/30 p-5 rounded-2xl border border-indigo-100/50">
