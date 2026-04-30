@@ -152,11 +152,18 @@ const App: React.FC = () => {
         const newQuantity = Math.max(0, item.quantity + delta);
         if (newQuantity === item.quantity) return item;
         const historyEntry = createHistoryEntry(delta > 0 ? StockMovementType.ADDITION : StockMovementType.REMOVAL, delta, newQuantity, currentUser.name, project);
+        const admins = byRole(teamMembers, ['Admin']);
+        const actorIsAdmin = currentUser.role === 'Admin';
+        const notifRecipients = actorIsAdmin
+          ? admins
+          : [...admins, currentUser].filter((m, i, arr) => arr.findIndex(x => x.id === m.id) === i);
+        const actor = actorIsAdmin ? undefined : currentUser.name;
+
         if (delta > 0 && item.quantity <= item.minQuantity && newQuantity > item.minQuantity) {
-          notifyStockRestored(byRole(teamMembers, ['Admin', 'Membre']), item.name, newQuantity, settings);
+          notifyStockRestored(notifRecipients, item.name, newQuantity, settings, actor);
         }
         if (delta < 0 && item.quantity > item.minQuantity && newQuantity <= item.minQuantity && newQuantity > 0) {
-          notifyLowStock(byRole(teamMembers, ['Admin']), item.name, newQuantity, item.minQuantity, settings);
+          notifyLowStock(notifRecipients, item.name, newQuantity, item.minQuantity, settings, actor);
         }
         return { ...item, quantity: newQuantity, lastUpdated: new Date().toISOString().split('T')[0], history: [...item.history, historyEntry] };
       }

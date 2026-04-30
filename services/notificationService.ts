@@ -110,19 +110,19 @@ export const notifyTicketClosed = (
 }, settings);
 
 export const notifyStockRestored = (
-  recipients: TeamMember[], itemName: string, newQty: number, settings?: AppSettings
+  recipients: TeamMember[], itemName: string, newQty: number, settings?: AppSettings, performedBy?: string
 ) => sendNotification(recipients, {
   subject: `📦 Stock reconstitué — ${itemName}`,
   message: `L'article "${itemName}" est à nouveau disponible en stock.`,
-  details: `Article        : ${itemName}\nStock actuel   : ${newQty} unité(s)`,
+  details: `Article        : ${itemName}\nStock actuel   : ${newQty} unité(s)${performedBy ? `\nRéalisé par    : ${performedBy}` : ''}`,
 }, settings);
 
 export const notifyLowStock = (
-  admins: TeamMember[], itemName: string, qty: number, minQty: number, settings?: AppSettings
-) => sendNotification(admins, {
+  recipients: TeamMember[], itemName: string, qty: number, minQty: number, settings?: AppSettings, performedBy?: string
+) => sendNotification(recipients, {
   subject: `⚠️ Stock faible — ${itemName}`,
   message: `Le stock de "${itemName}" est passé sous le seuil d'alerte.`,
-  details: `Article       : ${itemName}\nStock actuel  : ${qty} unité(s)\nSeuil minimum : ${minQty} unité(s)\n\nPensez à passer commande.`,
+  details: `Article       : ${itemName}\nStock actuel  : ${qty} unité(s)\nSeuil minimum : ${minQty} unité(s)${performedBy ? `\nMouvement par  : ${performedBy}` : ''}\n\nPensez à passer commande.`,
 }, settings);
 
 export const notifyLoanCreated = (
