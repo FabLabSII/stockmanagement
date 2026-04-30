@@ -31,10 +31,8 @@ POST /functions/v1/invite-user  { email, name, role, redirectTo }
    ├─ Succès → email d'invitation envoyé → { type: 'invite' }
    └─ Erreur "already exists"
         └─ listUsers() → trouver l'utilisateur par email
-             ├─ email_confirmed_at = null (jamais connecté)
-             │    └─ deleteUser() + inviteUserByEmail() → email renvoyé → { type: 'invite' }
-             └─ email_confirmed_at ≠ null (compte actif)
-                  └─ generateLink({ type: 'recovery' }) → { type: 'recovery', action_link }
+             └─ deleteUser() + inviteUserByEmail() → email renvoyé → { type: 'invite' }
+             (confirmé ou non — inviteUserByEmail envoie toujours via Supabase/Resend)
 ```
 
 ### Déploiement
@@ -90,15 +88,16 @@ L'IIFE dans `index.tsx` est **synchrone et s'exécute avant React**, garantissan
 ```
 LoginScreen → "Mot de passe oublié ?" → saisie email → "Envoyer le lien"
   └─ fetch POST /functions/v1/invite-user { email, redirectTo }
-       └─ inviteUserByEmail → échec (utilisateur déjà confirmé)
-            └─ generateLink({ type: 'recovery' }) → { action_link }
-                 └─ Frontend : bouton "Réinitialiser mon mot de passe →"
-                      └─ Clic → fablabsii.web.app#type=recovery
-                           └─ index.tsx IIFE → sessionStorage('awaitingPasswordSetup', 'recovery')
-                                └─ LoginScreen → authMode = 'update-password'
-                                     └─ Formulaire : "Nouveau mot de passe" (x2)
-                                          └─ updateUser({ password }) → connecté ✓
+       └─ deleteUser() + inviteUserByEmail() → email d'invitation envoyé
+            └─ Clic "Accepter l'invitation" → fablabsii.web.app#type=invite
+                 └─ index.tsx IIFE → sessionStorage('awaitingPasswordSetup', 'invite')
+                      └─ LoginScreen → authMode = 'accept-invite'
+                           └─ Formulaire : "Choisir un mot de passe" (x2)
+                                └─ updateUser({ password }) → connecté ✓
 ```
+
+> Le flux de réinitialisation passe par la même mécanique que le renvoi d'invitation.
+> Le SMTP Gmail est court-circuité : tout passe par `inviteUserByEmail` (Supabase/Resend interne).
 
 ---
 
@@ -108,14 +107,9 @@ LoginScreen → "Mot de passe oublié ?" → saisie email → "Envoyer le lien"
 Admin → bouton ↺ sur un membre
   └─ TeamList.handleResend() → fetch POST /functions/v1/invite-user
 
-Cas 1 — Utilisateur non confirmé (n'a jamais cliqué le lien d'origine)
+Tous les cas (confirmé ou non)
   └─ deleteUser() + inviteUserByEmail() → nouvel email d'invitation envoyé ✓
      Message : "Lien d'accès envoyé à xxx@xxx.fr"
-
-Cas 2 — Utilisateur confirmé (compte actif, a déjà un mot de passe)
-  └─ generateLink({ type: 'recovery' }) → action_link retourné
-     Affichage : champ avec lien + bouton "Copier"
-     → L'admin copie le lien et le transmet manuellement
 ```
 
 ---

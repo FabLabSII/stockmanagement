@@ -178,18 +178,18 @@ Admin → "Habiliter & Inviter" → Edge Function invite-user
 ```
 
 ### Renvoi d'invitation (bouton ↺ dans l'onglet Équipe)
-- Utilisateur **non confirmé** (n'a jamais cliqué le lien) → suppression + réinvitation → email envoyé ✓
-- Utilisateur **confirmé** (compte actif) → génération d'un lien de récupération affiché avec bouton Copier
+Tous les cas (confirmé ou non) → suppression du compte Auth + réinvitation → email envoyé automatiquement ✓
 
 ### Mot de passe oublié
 ```
 Login → "Mot de passe oublié ?" → email → Edge Function invite-user
-  └─ generateLink({ type: 'recovery' }) → lien affiché directement sur l'écran
-       └─ Clic "Réinitialiser mon mot de passe →" → formulaire "Nouveau mot de passe"
+  └─ deleteUser() + inviteUserByEmail() → email d'invitation envoyé
+       └─ Clic → formulaire "Choisir un mot de passe"
             └─ updateUser({ password }) → connecté ✓
 ```
 
-> Le SMTP Gmail configuré dans Supabase est instable pour les emails de récupération. Tous les flux de récupération passent par l'Edge Function (admin API + generateLink) pour contourner cette dépendance.
+> Le SMTP Gmail est court-circuité pour tous les flux. L'Edge Function utilise `inviteUserByEmail`
+> (Supabase/Resend interne) — aucune dépendance SMTP pour les invitations ou réinitialisations.
 
 ---
 
