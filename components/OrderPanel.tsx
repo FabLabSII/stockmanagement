@@ -53,8 +53,7 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
         <div>
           <span className="font-bold">Bon de commande automatique —</span>{' '}
           Chaque article de l'inventaire dont la quantité est passée sous son seuil minimum apparaît ici.
-          La liste est mise à jour en temps réel. Exportez-la en CSV pour la transmettre à votre fournisseur,
-          ou imprimez-la directement.
+          La liste est mise à jour en temps réel.
         </div>
       </div>
 
