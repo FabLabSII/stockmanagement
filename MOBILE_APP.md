@@ -1,6 +1,6 @@
 # Application mobile FabStock SII
 
-> Dernière mise à jour : 2026-05-01
+> Dernière mise à jour : 2026-05-01 (logo SII FabLab + icônes PWA)
 
 ---
 
@@ -30,10 +30,27 @@ Transforme le site web en application installable depuis le navigateur, sans app
    - Manifest déclaré : nom, couleurs, icônes, mode `standalone`
    - Workbox configuré : précache des assets, CacheFirst pour Google Fonts et Tailwind CDN
 
-3. **Icônes générées dans `public/`**
+3. **Logo et icônes**
+
+   Le logo est défini dans `public/logo.svg`. Il représente :
+   - Un **engrenage à 10 dents** (Sciences Industrielles de l'Ingénieur)
+   - Une **buse d'imprimante 3D** à l'intérieur de l'engrenage (FabLab)
+   - Des **traces de circuit imprimé** en bas (électronique / fabrication numérique)
+   - **"SII"** en typographie grasse en bas
+   - Fond en **gradient indigo profond** (#1e1b4b → #4338ca), cohérent avec l'interface
+
+   Les PNG sont générés depuis ce SVG via `@resvg/resvg-js` :
+
+   ```bash
+   npm run gen:icons
+   ```
+
+   Cela produit dans `public/` :
    - `icon-192.png` — icône Android (192×192)
    - `icon-512.png` — icône splash / maskable (512×512)
    - `apple-touch-icon.png` — icône iOS (180×180)
+
+   Le script source est `scripts/gen-icons.mjs`. Modifier `logo.svg` puis relancer `npm run gen:icons` pour mettre à jour les icônes.
 
 4. **Balises ajoutées dans `index.html`**
    ```html
