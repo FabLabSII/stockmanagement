@@ -32,7 +32,11 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
 
     const res = await fetch(functionUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${settings.supabaseKey}`,
+        'apikey': settings.supabaseKey,
+      },
       body: JSON.stringify({ email, name, role, redirectTo }),
     });
 
