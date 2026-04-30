@@ -28,7 +28,7 @@ import {
   notifyLoanCreated, notifyLoanOverdue, notifyLoanDueTomorrow,
 } from './services/notificationService';
 import { useDataProvider } from './hooks/useDataProvider';
-import { Plus, Loader2, AlertCircle } from 'lucide-react';
+import { Plus, Loader2, AlertCircle, Menu } from 'lucide-react';
 
 const App: React.FC = () => {
   const [currentView, setCurrentView] = useState('dashboard');
@@ -52,6 +52,7 @@ const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<TeamMember | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [qrItem, setQrItem] = useState<InventoryItem | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Gestion de l'authentification
   useEffect(() => {
@@ -287,40 +288,62 @@ const App: React.FC = () => {
 
   return (
     <div className="flex min-h-screen bg-slate-50">
-      <Sidebar currentView={currentView} onChangeView={setCurrentView} currentUser={currentUser} onLogout={handleLogout} onOpenSettings={() => setIsSettingsModalOpen(true)} />
-      <main className="flex-1 ml-64 p-8 h-screen overflow-hidden flex flex-col">
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/50 z-40 md:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+      <Sidebar
+        currentView={currentView}
+        onChangeView={setCurrentView}
+        currentUser={currentUser}
+        onLogout={handleLogout}
+        onOpenSettings={() => setIsSettingsModalOpen(true)}
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+      />
+      <main className="flex-1 md:ml-64 p-4 md:p-8 h-screen overflow-hidden flex flex-col">
         {error && (
             <div className="mb-4 bg-amber-50 p-4 rounded-xl text-amber-700 flex items-center justify-between border border-amber-100 shadow-sm animate-in fade-in duration-300">
                 <div className="flex items-center gap-3">
-                    <AlertCircle className="w-5 h-5" /> 
+                    <AlertCircle className="w-5 h-5" />
                     <div><p className="font-bold text-sm">Problème de synchronisation</p><p className="text-xs opacity-80">{error}</p></div>
                 </div>
                 <button onClick={() => refreshData()} className="text-xs font-black uppercase tracking-widest bg-amber-200/50 px-3 py-1.5 rounded-lg hover:bg-amber-200 transition-colors">Réessayer</button>
             </div>
         )}
-        
-        <div className="flex justify-between items-center mb-8 shrink-0">
-          <div>
-            <h1 className="text-3xl font-black text-slate-800 tracking-tight">
-                {currentView === 'dashboard' && 'Dashboard'}
-                {currentView === 'inventory' && 'Inventaire'}
-                {currentView === 'loans' && 'Prêts & Emprunts'}
-                {currentView === 'reservations' && 'Réservations Machines'}
-                {currentView === 'orders' && 'Bon de Commande'}
-                {currentView === 'machines' && 'Équipements'}
-                {currentView === 'maintenance' && 'Maintenance'}
-                {currentView === 'team' && 'Équipe SII'}
-                {currentView === 'assistant' && 'FabAssistant IA'}
-            </h1>
-            <p className="text-xs text-slate-500 font-medium uppercase tracking-widest mt-1">Plateforme SII • {currentUser.name}</p>
+
+        <div className="flex justify-between items-center mb-4 md:mb-8 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="md:hidden flex-shrink-0 p-2 bg-white border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 transition-colors shadow-sm"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-xl md:text-3xl font-black text-slate-800 tracking-tight truncate">
+                  {currentView === 'dashboard' && 'Dashboard'}
+                  {currentView === 'inventory' && 'Inventaire'}
+                  {currentView === 'loans' && 'Prêts & Emprunts'}
+                  {currentView === 'reservations' && 'Réservations'}
+                  {currentView === 'orders' && 'Bon de Commande'}
+                  {currentView === 'machines' && 'Équipements'}
+                  {currentView === 'maintenance' && 'Maintenance'}
+                  {currentView === 'team' && 'Équipe SII'}
+                  {currentView === 'assistant' && 'FabAssistant IA'}
+              </h1>
+              <p className="text-xs text-slate-500 font-medium uppercase tracking-widest mt-0.5 hidden sm:block">Plateforme SII • {currentUser.name}</p>
+            </div>
           </div>
           {currentView === 'inventory' && currentUser.canManageStock && (
-            <button onClick={() => setIsAddModalOpen(true)} className="flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-2xl hover:bg-indigo-500 shadow-xl shadow-indigo-200 transition-all active:scale-95 font-bold">
-              <Plus className="w-5 h-5" /> <span>Nouvel Article</span>
+            <button onClick={() => setIsAddModalOpen(true)} className="flex items-center gap-2 px-3 py-2 md:px-6 md:py-3 bg-indigo-600 text-white rounded-2xl hover:bg-indigo-500 shadow-xl shadow-indigo-200 transition-all active:scale-95 font-bold text-sm flex-shrink-0">
+              <Plus className="w-4 h-4 md:w-5 md:h-5" /> <span className="hidden sm:inline">Nouvel Article</span><span className="sm:hidden">Ajouter</span>
             </button>
           )}
         </div>
-        <div className="flex-1 overflow-y-auto custom-scrollbar pr-2">
+        <div className="flex-1 overflow-y-auto custom-scrollbar pr-1 md:pr-2">
             {currentView === 'dashboard' && <Dashboard items={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} onChangeView={setCurrentView} />}
             {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} currentUser={currentUser} />}
             {currentView === 'loans' && <LoanPanel loans={loans} items={items} members={teamMembers} currentUser={currentUser} onAddLoan={handleAddLoan} onReturnLoan={handleReturnLoan} />}

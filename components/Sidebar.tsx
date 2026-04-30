@@ -2,7 +2,7 @@
 import React from 'react';
 import {
   LayoutDashboard, Package, Bot, Users, Settings,
-  Cpu, Wrench, LogOut, BookOpen, CalendarClock, ShoppingCart,
+  Cpu, Wrench, LogOut, BookOpen, CalendarClock, ShoppingCart, X,
 } from 'lucide-react';
 import { TeamMember } from '../types';
 
@@ -12,6 +12,8 @@ interface SidebarProps {
   currentUser: TeamMember;
   onLogout: () => void;
   onOpenSettings: () => void;
+  isOpen: boolean;
+  onClose: () => void;
 }
 
 const NAV_GROUPS = [
@@ -41,17 +43,39 @@ const NAV_GROUPS = [
   },
 ];
 
-const Sidebar: React.FC<SidebarProps> = ({ currentView, onChangeView, currentUser, onLogout, onOpenSettings }) => {
+const Sidebar: React.FC<SidebarProps> = ({ currentView, onChangeView, currentUser, onLogout, onOpenSettings, isOpen, onClose }) => {
+  const handleNav = (id: string) => {
+    onChangeView(id);
+    onClose();
+  };
+
   return (
-    <div className="w-64 bg-slate-900 h-screen flex flex-col text-slate-300 fixed left-0 top-0 border-r border-slate-800 z-50">
-      <div className="p-6">
-        <h1 className="text-2xl font-black text-white tracking-tighter flex items-center gap-2">
-          <span className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white text-lg font-mono">S</span>
-          SII <span className="text-indigo-400">FABSTOCK</span>
-        </h1>
-        <p className="text-[9px] text-slate-500 mt-2 font-bold uppercase tracking-wider leading-tight">
-          Portail de gestion de stock<br />des fab labs SII
-        </p>
+    <div
+      className={`
+        fixed left-0 top-0 z-50 h-screen w-64
+        bg-slate-900 flex flex-col text-slate-300
+        border-r border-slate-800
+        transition-transform duration-300 ease-in-out
+        ${isOpen ? 'translate-x-0' : '-translate-x-full'}
+        md:translate-x-0
+      `}
+    >
+      <div className="p-6 flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-black text-white tracking-tighter flex items-center gap-2">
+            <span className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white text-lg font-mono">S</span>
+            SII <span className="text-indigo-400">FABSTOCK</span>
+          </h1>
+          <p className="text-[9px] text-slate-500 mt-2 font-bold uppercase tracking-wider leading-tight">
+            Portail de gestion de stock<br />des fab labs SII
+          </p>
+        </div>
+        <button
+          onClick={onClose}
+          className="md:hidden p-1.5 text-slate-500 hover:text-white hover:bg-slate-800 rounded-lg transition-colors mt-1"
+        >
+          <X className="w-4 h-4" />
+        </button>
       </div>
 
       <nav className="flex-1 px-4 overflow-y-auto custom-scrollbar pb-4">
@@ -69,7 +93,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, onChangeView, currentUse
                 return (
                   <button
                     key={item.id}
-                    onClick={() => onChangeView(item.id)}
+                    onClick={() => handleNav(item.id)}
                     className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all duration-200 ${
                       isActive
                         ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-900/50'
