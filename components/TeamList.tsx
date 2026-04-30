@@ -2,8 +2,6 @@
 import React, { useState } from 'react';
 import { TeamMember, AppSettings } from '../types';
 import { Users, UserPlus, Trash2, Pencil, Send, Loader2, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
-import emailjs from '@emailjs/browser';
-
 interface TeamListProps {
   members: TeamMember[];
   onAddMember: (member: Omit<TeamMember, 'id'>) => void;
@@ -25,42 +23,32 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
   
   const isAdmin = currentUser.role === 'Admin';
 
-  const sendEmail = async (name: string, email: string) => {
-    // Priorité aux variables d'environnement VITE_, fallback sur les settings de l'UI
-    const serviceId = (import.meta as any).env?.VITE_EMAILJS_SERVICE_ID || settings?.emailjsServiceId;
-    const templateId = (import.meta as any).env?.VITE_EMAILJS_TEMPLATE_ID || settings?.emailjsTemplateId;
-    const publicKey = (import.meta as any).env?.VITE_EMAILJS_PUBLIC_KEY || settings?.emailjsPublicKey;
-
-    if (!serviceId || !templateId || !publicKey) {
-      throw new Error("EmailJS mal configuré (variables VITE_ ou paramètres manquants)");
+  const sendInvite = async (name: string, email: string, role: string) => {
+    if (!settings?.supabaseUrl) {
+      throw new Error("URL Supabase manquante. Vérifiez les paramètres.");
     }
+    const functionUrl = `${settings.supabaseUrl}/functions/v1/invite-user`;
+    const redirectTo = window.location.origin + window.location.pathname.replace(/\/+$/, '');
 
-    const templateParams = {
-      to_name: name, // Pour {{to_name}} dans votre template
-      user_name: name, // Backup pour {{user_name}}
-      user_email: email,
-      to_email: email,
-      invite_link: window.location.origin + window.location.pathname + "#signup",
-      admin_name: currentUser.name,
-      reply_to: currentUser.email,
-    };
+    const res = await fetch(functionUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, name, role, redirectTo }),
+    });
 
-    return emailjs.send(
-      serviceId,
-      templateId,
-      templateParams,
-      publicKey
-    );
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Erreur lors de l'envoi de l'invitation");
+    return data;
   };
 
   const handleResend = async (member: TeamMember) => {
     setResendingId(member.id);
     setStatusMsg(null);
     try {
-        await sendEmail(member.name, member.email);
-        setStatusMsg({ type: 'success', text: `Invitation renvoyée avec succès à ${member.email}` });
+        await sendInvite(member.name, member.email, member.role);
+        setStatusMsg({ type: 'success', text: `Invitation renvoyée via Supabase à ${member.email}` });
     } catch (error: any) {
-        setStatusMsg({ type: 'error', text: `Échec du renvoi : ${error?.text || error?.message || 'Erreur configuration'}` });
+        setStatusMsg({ type: 'error', text: `Échec du renvoi : ${error?.message || 'Erreur inconnue'}` });
     } finally {
         setResendingId(null);
     }
@@ -87,12 +75,12 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
         });
 
         try {
-            await sendEmail(newMemberName, emailToInvite);
-            setStatusMsg({ type: 'success', text: `Membre habilité et invitation envoyée à ${emailToInvite}` });
+            await sendInvite(newMemberName, emailToInvite, newMemberRole);
+            setStatusMsg({ type: 'success', text: `Membre habilité — invitation Supabase envoyée à ${emailToInvite}` });
         } catch (mailError: any) {
-            setStatusMsg({ 
-                type: 'warning', 
-                text: `Membre ajouté en base, mais le mail n'est pas parti : ${mailError?.text || mailError?.message}` 
+            setStatusMsg({
+                type: 'warning',
+                text: `Membre ajouté en base, mais l'invitation n'est pas partie : ${mailError?.message}`,
             });
         }
 

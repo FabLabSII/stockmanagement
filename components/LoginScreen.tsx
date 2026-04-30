@@ -2,8 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { AppSettings, TeamMember } from '../types';
 import { Mail, ArrowRight, Loader2, AlertCircle, Lock, User, CheckCircle2, Cpu, Settings } from 'lucide-react';
-import emailjs from '@emailjs/browser';
-
 interface LoginScreenProps {
   settings: AppSettings;
   teamMembers: TeamMember[];
@@ -13,7 +11,7 @@ interface LoginScreenProps {
 }
 
 const LoginScreen: React.FC<LoginScreenProps> = ({ settings, teamMembers, onOpenSettings }) => {
-  const [authMode, setAuthMode] = useState<'login' | 'signup' | 'reset' | 'update-password'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'signup' | 'reset' | 'update-password' | 'accept-invite'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -30,6 +28,8 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, teamMembers, onOpen
             setAuthMode('signup');
         } else if (hash.includes('type=recovery')) {
             setAuthMode('update-password');
+        } else if (hash.includes('type=invite')) {
+            setAuthMode('accept-invite');
         }
     };
     handleHash();
@@ -75,33 +75,15 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, teamMembers, onOpen
         }
       } 
       else if (authMode === 'reset') {
-          const serviceId = (import.meta as any).env?.VITE_EMAILJS_SERVICE_ID || settings?.emailjsServiceId;
-          const templateId = (import.meta as any).env?.VITE_EMAILJS_TEMPLATE_ID || settings?.emailjsTemplateId;
-          const publicKey = (import.meta as any).env?.VITE_EMAILJS_PUBLIC_KEY || settings?.emailjsPublicKey;
-
-          if (serviceId && templateId && publicKey) {
-            await emailjs.send(
-                serviceId,
-                templateId,
-                { 
-                    to_name: "Admin SII",
-                    user_email: normalizedEmail, 
-                    message: `Demande de réinitialisation pour le compte : ${normalizedEmail}`,
-                    to_email: teamMembers.find(m => m.role === 'Admin')?.email || 'amirf.feiz@gmail.com'
-                },
-                publicKey
-            );
-            setSuccessMsg("Demande envoyée à l'administrateur. Une action manuelle est requise.");
-          } else {
-            const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail);
-            if (resetError) throw resetError;
-            setSuccessMsg("Si un compte existe, un mail de récupération a été envoyé.");
-          }
-      } 
-      else if (authMode === 'update-password') {
+          const redirectTo = window.location.origin + window.location.pathname.replace(/\/+$/, '');
+          const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, { redirectTo });
+          if (resetError) throw resetError;
+          setSuccessMsg("Si un compte existe, un lien de réinitialisation a été envoyé.");
+      }
+      else if (authMode === 'update-password' || authMode === 'accept-invite') {
           const { error: updError } = await supabase.auth.updateUser({ password });
           if (updError) throw updError;
-          setSuccessMsg("Mot de passe mis à jour !");
+          setSuccessMsg(authMode === 'accept-invite' ? "Mot de passe défini ! Bienvenue sur FabStock." : "Mot de passe mis à jour !");
           setTimeout(() => { setAuthMode('login'); window.location.hash = ''; }, 3000);
       }
       else {
@@ -169,6 +151,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, teamMembers, onOpen
                             {authMode === 'signup' && 'Nouvel Accès'}
                             {authMode === 'reset' && 'Récupération'}
                             {authMode === 'update-password' && 'Nouveau mot de passe'}
+                            {authMode === 'accept-invite' && 'Choisir un mot de passe'}
                         </h2>
                     </div>
 
@@ -194,14 +177,14 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, teamMembers, onOpen
                         </div>
                     )}
 
-                    {authMode !== 'update-password' && (
+                    {authMode !== 'update-password' && authMode !== 'accept-invite' && (
                         <div className="relative group">
                             <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 group-focus-within:text-indigo-400 transition-colors" />
                             <input type="email" required className="w-full pl-11 pr-5 py-3.5 bg-white/5 border border-white/10 rounded-2xl text-white text-sm outline-none focus:ring-2 focus:ring-indigo-500/50" placeholder="Email professionnel" value={email} onChange={(e) => setEmail(e.target.value)} />
                         </div>
                     )}
 
-                    {authMode !== 'reset' && (
+                    {(authMode !== 'reset') && (
                         <div className="relative group">
                             <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 group-focus-within:text-indigo-400 transition-colors" />
                             <input type="password" required minLength={6} className="w-full pl-11 pr-5 py-3.5 bg-white/5 border border-white/10 rounded-2xl text-white text-sm outline-none focus:ring-2 focus:ring-indigo-500/50" placeholder="Mot de passe" value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -217,7 +200,11 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, teamMembers, onOpen
                     <button type="submit" disabled={isLoading} className="w-full bg-indigo-600 text-white py-4 rounded-2xl font-black text-sm hover:bg-indigo-500 transition-all flex items-center justify-center gap-2 shadow-lg shadow-indigo-900/40 active:scale-95 disabled:opacity-50">
                         {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : (
                             <>
-                                {authMode === 'login' ? 'Connexion' : authMode === 'signup' ? 'Valider le profil' : 'Envoyer la demande'}
+                                {authMode === 'login' ? 'Connexion'
+                              : authMode === 'signup' ? 'Valider le profil'
+                              : authMode === 'accept-invite' ? 'Définir mon mot de passe'
+                              : authMode === 'update-password' ? 'Mettre à jour'
+                              : 'Envoyer le lien'}
                                 <ArrowRight className="w-4 h-4" />
                             </>
                         )}
