@@ -60,6 +60,13 @@ const App: React.FC = () => {
         return;
     }
 
+    // Détecter un lien d'invitation/récupération dans l'URL avant toute résolution
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlType = urlParams.get('type');
+    if (urlType === 'invite' || urlType === 'recovery') {
+        sessionStorage.setItem('awaitingPasswordSetup', urlType);
+    }
+
     const resolveUser = async (user: any) => {
         if (sessionStorage.getItem('awaitingPasswordSetup')) {
             setAuthLoading(false);

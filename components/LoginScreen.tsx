@@ -15,6 +15,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings }) =
   const [authMode, setAuthMode] = useState<'login' | 'reset' | 'update-password' | 'accept-invite'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -91,6 +92,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings }) =
         setSuccessMsg("Si un compte existe, un lien de réinitialisation a été envoyé.");
       }
       else if (authMode === 'update-password' || authMode === 'accept-invite') {
+        if (password !== confirmPassword) throw new Error("Les deux mots de passe ne correspondent pas.");
         const { error: updError } = await supabase.auth.updateUser({ password });
         if (updError) throw updError;
         sessionStorage.removeItem('awaitingPasswordSetup');
@@ -197,6 +199,18 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings }) =
                       className="w-full pl-11 pr-5 py-3.5 bg-white/5 border border-white/10 rounded-2xl text-white text-sm outline-none focus:ring-2 focus:ring-indigo-500/50"
                       placeholder={authMode === 'accept-invite' ? 'Choisir un mot de passe (6 car. min.)' : 'Mot de passe'}
                       value={password} onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                {(authMode === 'accept-invite' || authMode === 'update-password') && (
+                  <div className="relative group">
+                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 group-focus-within:text-indigo-400 transition-colors" />
+                    <input
+                      type="password" required minLength={6}
+                      className="w-full pl-11 pr-5 py-3.5 bg-white/5 border border-white/10 rounded-2xl text-white text-sm outline-none focus:ring-2 focus:ring-indigo-500/50"
+                      placeholder="Confirmer le mot de passe"
+                      value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}
                     />
                   </div>
                 )}
