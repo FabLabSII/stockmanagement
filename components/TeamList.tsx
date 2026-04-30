@@ -1,5 +1,6 @@
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import { createClient } from '@supabase/supabase-js';
 import { TeamMember, AppSettings } from '../types';
 import { Users, UserPlus, Trash2, Pencil, Send, Loader2, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 interface TeamListProps {
@@ -22,6 +23,11 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
   const [statusMsg, setStatusMsg] = useState<{type: 'success' | 'error' | 'warning', text: string} | null>(null);
   
   const isAdmin = currentUser.role === 'Admin';
+
+  const supabase = useMemo(() => {
+    if (!settings?.supabaseUrl || !settings?.supabaseKey) return null;
+    return createClient(settings.supabaseUrl, settings.supabaseKey);
+  }, [settings?.supabaseUrl, settings?.supabaseKey]);
 
   const sendInvite = async (name: string, email: string, role: string) => {
     if (!settings?.supabaseUrl) {
@@ -58,12 +64,15 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
     setResendingId(member.id);
     setStatusMsg(null);
     try {
-        await sendInvite(member.name, member.email, member.role);
-        setStatusMsg({ type: 'success', text: `Invitation renvoyée via Supabase à ${member.email}` });
+      if (!supabase) throw new Error("Client Supabase non initialisé.");
+      const redirectTo = window.location.origin + window.location.pathname.replace(/\/+$/, '');
+      const { error } = await supabase.auth.resetPasswordForEmail(member.email, { redirectTo });
+      if (error) throw error;
+      setStatusMsg({ type: 'success', text: `Lien de connexion envoyé à ${member.email}` });
     } catch (error: any) {
-        setStatusMsg({ type: 'error', text: `Échec du renvoi : ${error?.message || 'Erreur inconnue'}` });
+      setStatusMsg({ type: 'error', text: `Échec : ${error?.message || 'Erreur inconnue'}` });
     } finally {
-        setResendingId(null);
+      setResendingId(null);
     }
   };
 
