@@ -42,34 +42,33 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings, sup
         return;
       }
 
-      const type = searchParams.get('type') || hashParams.get('type');
       // Uniquement le token_hash PKCE depuis les query params — jamais l'access_token JWT du hash
       const tokenHash = searchParams.get('token_hash');
 
-      if (!type) return;
+      // Le type peut venir de l'URL (si le hash est encore présent) ou du flag posé
+      // dans index.tsx avant que supabase-js efface le hash de façon asynchrone.
+      const type = searchParams.get('type')
+        || hashParams.get('type')
+        || sessionStorage.getItem('awaitingPasswordSetup');
+
+      if (!type || type === '1') return; // '1' est un flag générique sans type précis
 
       if (type === 'invite') {
         if (tokenHash) {
-          // Flux PKCE : vérifier le token OTP
-          sessionStorage.setItem('awaitingPasswordSetup', '1');
           const { error: verifyErr } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'invite' });
           if (verifyErr) {
             sessionStorage.removeItem('awaitingPasswordSetup');
             setError("Lien d'invitation invalide ou expiré."); return;
           }
-        } else {
-          // Flux implicite : la session est déjà établie par le client Supabase depuis le hash
-          sessionStorage.setItem('awaitingPasswordSetup', '1');
         }
+        // Session déjà établie (flux implicite) — le flag sessionStorage est déjà posé
         setAuthMode('accept-invite');
         window.history.replaceState({}, document.title, window.location.pathname);
       } else if (type === 'recovery') {
         if (tokenHash) {
-          // Flux PKCE : vérifier le token OTP
           const { error: verifyErr } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
           if (verifyErr) { setError("Lien de récupération invalide ou expiré."); return; }
         }
-        // Flux implicite : session déjà établie
         setAuthMode('update-password');
         window.history.replaceState({}, document.title, window.location.pathname);
       }
