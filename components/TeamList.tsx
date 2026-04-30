@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { TeamMember, AppSettings } from '../types';
 import { Users, UserPlus, Trash2, Pencil, Send, Loader2, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
@@ -21,6 +21,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
   const [isSending, setIsSending] = useState(false);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{type: 'success' | 'error' | 'warning', text: string} | null>(null);
+  const resendCooldowns = useRef<Record<string, number>>({});
   
   const isAdmin = currentUser.role === 'Admin';
 
@@ -61,6 +62,13 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
   };
 
   const handleResend = async (member: TeamMember) => {
+    const now = Date.now();
+    const lastSent = resendCooldowns.current[member.id] ?? 0;
+    const remaining = Math.ceil((lastSent + 60000 - now) / 1000);
+    if (remaining > 0) {
+      setStatusMsg({ type: 'warning', text: `Patientez ${remaining}s avant de renvoyer à ${member.email}.` });
+      return;
+    }
     setResendingId(member.id);
     setStatusMsg(null);
     try {
@@ -68,6 +76,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
       const redirectTo = window.location.origin + window.location.pathname.replace(/\/+$/, '');
       const { error } = await supabase.auth.resetPasswordForEmail(member.email, { redirectTo });
       if (error) throw error;
+      resendCooldowns.current[member.id] = Date.now();
       setStatusMsg({ type: 'success', text: `Lien de connexion envoyé à ${member.email}` });
     } catch (error: any) {
       setStatusMsg({ type: 'error', text: `Échec : ${error?.message || 'Erreur inconnue'}` });
