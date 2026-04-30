@@ -1,20 +1,6 @@
-
-import emailjs from '@emailjs/browser';
 import { TeamMember, AppSettings } from '../types';
 
 const APP_URL = 'https://fablabsii.web.app';
-
-interface NotificationPayload {
-  subject: string;
-  message: string;
-  details: string;
-}
-
-const getConfig = (settings?: AppSettings) => ({
-  serviceId: (import.meta as any).env?.VITE_EMAILJS_SERVICE_ID || settings?.emailjsServiceId || '',
-  templateId: (import.meta as any).env?.VITE_EMAILJS_TEMPLATE_ID || settings?.emailjsTemplateId || '',
-  publicKey: (import.meta as any).env?.VITE_EMAILJS_PUBLIC_KEY || settings?.emailjsPublicKey || '',
-});
 
 const fmt = (iso: string) =>
   new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -22,31 +8,42 @@ const fmt = (iso: string) =>
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
 
-/** Envoie une notification à une liste de destinataires. Silencieux en cas d'erreur. */
+interface NotificationPayload {
+  subject: string;
+  message: string;
+  details: string;
+}
+
+/** Envoie une notification via la Supabase Edge Function send-notification. Silencieux en cas d'erreur. */
 export const sendNotification = async (
   recipients: TeamMember[],
   payload: NotificationPayload,
   settings?: AppSettings
 ): Promise<void> => {
-  const { serviceId, templateId, publicKey } = getConfig(settings);
-  if (!serviceId || !templateId || !publicKey) return;
+  if (!settings?.supabaseUrl || !settings?.supabaseKey) return;
 
   const targets = recipients.filter(r => r.email?.includes('@'));
   if (targets.length === 0) return;
 
-  await Promise.allSettled(
-    targets.map(recipient =>
-      emailjs.send(serviceId, templateId, {
-        to_name:   recipient.name,
-        to_email:  recipient.email,
-        subject:   payload.subject,
-        message:   payload.message,
-        details:   payload.details,
-        app_url:   APP_URL,
-        from_name: 'FabStock SII',
-      }, publicKey)
-    )
-  );
+  try {
+    await fetch(`${settings.supabaseUrl}/functions/v1/send-notification`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${settings.supabaseKey}`,
+        'apikey': settings.supabaseKey,
+      },
+      body: JSON.stringify({
+        recipients: targets.map(r => ({ name: r.name, email: r.email })),
+        subject: payload.subject,
+        message: payload.message,
+        details: payload.details,
+        appUrl: APP_URL,
+      }),
+    });
+  } catch {
+    // Notifications best-effort, ne pas bloquer l'interface
+  }
 };
 
 /** Retourne les membres selon leurs rôles */
@@ -82,7 +79,7 @@ export const notifyMachineMaintenance = (
 ) => sendNotification(recipients, {
   subject: `🔧 Machine en maintenance — ${machineName}`,
   message: `La machine "${machineName}" est temporairement indisponible pour maintenance.`,
-  details: `Machine   : ${machineName}\nMotif     : ${description}\n\nVos réservations sur cet équipement peuvent être impactées.`,
+  details: `Machine : ${machineName}\nMotif   : ${description}\n\nVos réservations sur cet équipement peuvent être impactées.`,
 }, settings);
 
 export const notifyMachineRestored = (
@@ -106,7 +103,7 @@ export const notifyTicketClosed = (
 ) => sendNotification(admins, {
   subject: `✅ Maintenance clôturée — ${machineName}`,
   message: `Le ticket de maintenance sur "${machineName}" a été clôturé.`,
-  details: `Machine      : ${machineName}\nRéalisé par  : ${performedBy}\nRapport      : ${notes || 'Aucun commentaire'}`,
+  details: `Machine     : ${machineName}\nRéalisé par : ${performedBy}\nRapport     : ${notes || 'Aucun commentaire'}`,
 }, settings);
 
 export const notifyStockRestored = (
@@ -114,7 +111,7 @@ export const notifyStockRestored = (
 ) => sendNotification(recipients, {
   subject: `📦 Stock reconstitué — ${itemName}`,
   message: `L'article "${itemName}" est à nouveau disponible en stock.`,
-  details: `Article        : ${itemName}\nStock actuel   : ${newQty} unité(s)`,
+  details: `Article      : ${itemName}\nStock actuel : ${newQty} unité(s)`,
 }, settings);
 
 export const notifyLowStock = (
@@ -130,7 +127,7 @@ export const notifyLoanCreated = (
 ) => sendNotification([member], {
   subject: `📤 Prêt enregistré — ${itemName}`,
   message: `Un prêt a été enregistré en votre nom.`,
-  details: `Article       : ${itemName}\nQuantité      : ${qty}\nRetour prévu  : ${fmtDate(expectedReturn)}\n\nMerci de restituer le matériel à la date indiquée.`,
+  details: `Article      : ${itemName}\nQuantité     : ${qty}\nRetour prévu : ${fmtDate(expectedReturn)}\n\nMerci de restituer le matériel à la date indiquée.`,
 }, settings);
 
 export const notifyLoanOverdue = (
@@ -138,7 +135,7 @@ export const notifyLoanOverdue = (
 ) => sendNotification(admins, {
   subject: `🚨 Prêt en retard — ${itemName}`,
   message: `Le prêt de "${itemName}" emprunté par ${borrowerName} n'a pas été rendu à temps.`,
-  details: `Article       : ${itemName}\nEmprunteur    : ${borrowerName}\nRetour prévu  : ${fmtDate(expectedReturn)}\n\nVeuillez contacter l'emprunteur.`,
+  details: `Article      : ${itemName}\nEmprunteur   : ${borrowerName}\nRetour prévu : ${fmtDate(expectedReturn)}\n\nVeuillez contacter l'emprunteur.`,
 }, settings);
 
 export const notifyLoanDueTomorrow = (
@@ -146,5 +143,5 @@ export const notifyLoanDueTomorrow = (
 ) => sendNotification(admins, {
   subject: `⏰ Rappel J-1 — ${itemName}`,
   message: `Le prêt de "${itemName}" emprunté par ${borrowerName} doit être rendu demain.`,
-  details: `Article       : ${itemName}\nEmprunteur    : ${borrowerName}\nRetour prévu  : ${fmtDate(expectedReturn)}\n\nPensez à rappeler l'emprunteur.`,
+  details: `Article      : ${itemName}\nEmprunteur   : ${borrowerName}\nRetour prévu : ${fmtDate(expectedReturn)}\n\nPensez à rappeler l'emprunteur.`,
 }, settings);
