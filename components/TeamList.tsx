@@ -153,17 +153,18 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
           )}
         </div>
 
+        {statusMsg && (
+          <div className={`mx-6 mt-4 p-4 rounded-xl text-xs border flex items-start gap-3 ${
+              statusMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' :
+              statusMsg.type === 'warning'  ? 'bg-amber-50 text-amber-700 border-amber-100'    : 'bg-rose-50 text-rose-700 border-rose-100'
+          }`}>
+              {statusMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+              <p className="font-medium">{statusMsg.text}</p>
+          </div>
+        )}
+
         {isAdding && isAdmin && (
           <div className="p-6 bg-slate-50 border-b border-slate-100 animate-in fade-in slide-in-from-top-4 duration-300">
-            {statusMsg && (
-                <div className={`mb-4 p-4 rounded-xl text-xs border flex items-start gap-3 ${
-                    statusMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 
-                    statusMsg.type === 'warning' ? 'bg-amber-50 text-amber-700 border-amber-100' : 'bg-rose-50 text-rose-700 border-rose-100'
-                }`}>
-                    {statusMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
-                    <p className="font-medium">{statusMsg.text}</p>
-                </div>
-            )}
             <form onSubmit={handleAddSubmit} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
               <div className="space-y-1">
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Nom Complet</label>

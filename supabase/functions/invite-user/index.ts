@@ -33,22 +33,21 @@ Deno.serve(async (req) => {
       })
     }
 
-    // Utilisateur déjà existant → envoyer un lien de récupération
+    // Utilisateur déjà existant → envoyer un lien de récupération par email via SMTP
     const alreadyExists = inviteError.message.toLowerCase().includes('already')
       || inviteError.message.toLowerCase().includes('registered')
       || inviteError.message.toLowerCase().includes('exists')
 
     if (!alreadyExists) throw inviteError
 
-    const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-      type: 'recovery',
-      email,
-      options: { redirectTo: redirect },
+    // resetPasswordForEmail envoie réellement un email via le SMTP configuré (Gmail)
+    const { error: resetError } = await supabaseAdmin.auth.resetPasswordForEmail(email, {
+      redirectTo: redirect,
     })
 
-    if (linkError) throw linkError
+    if (resetError) throw resetError
 
-    return new Response(JSON.stringify({ user: linkData.user, type: 'recovery' }), {
+    return new Response(JSON.stringify({ type: 'recovery' }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       status: 200,
     })
