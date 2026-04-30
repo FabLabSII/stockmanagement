@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { AppSettings, TeamMember } from '../types';
-import { Mail, ArrowRight, Loader2, AlertCircle, Lock, CheckCircle2, Cpu, Settings } from 'lucide-react';
+import { Mail, ArrowRight, Loader2, AlertCircle, Lock, CheckCircle2, Cpu } from 'lucide-react';
 
 interface LoginScreenProps {
   settings: AppSettings;
@@ -114,17 +114,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings, sup
 
   return (
     <div className="min-h-screen bg-[#0a0c10] flex flex-col items-center justify-center p-6 relative font-sans overflow-hidden">
-      <div className="absolute top-6 right-6 z-20">
-        <button
-          onClick={onOpenSettings}
-          className="p-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl text-slate-400 hover:text-white transition-all group"
-          title="Paramètres Cloud"
-        >
-          <Settings className="w-5 h-5 group-hover:rotate-45 transition-transform" />
-        </button>
-      </div>
-
-      <div className="w-full max-w-md z-10">
+<div className="w-full max-w-md z-10">
         <div className="bg-slate-900/60 backdrop-blur-2xl rounded-[2.5rem] shadow-2xl border border-white/10 overflow-hidden">
 
           <div className="pt-12 pb-8 px-10 text-center">
