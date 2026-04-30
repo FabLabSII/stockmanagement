@@ -1,9 +1,0 @@
-<svg xmlns='http://www.w3.org/2000/svg' width='192' height='192' viewBox='0 0 192 192'>
-  <rect width='192' height='192' rx='40' fill='#4f46e5'/>
-  <rect x='60' y='56' width='72' height='8' rx='4' fill='white' opacity='0.3'/>
-  <rect x='60' y='72' width='72' height='40' rx='8' fill='white' opacity='0.15'/>
-  <text x='96' y='104' text-anchor='middle' font-family='Arial,sans-serif' font-weight='900' font-size='36' fill='white'>S</text>
-  <rect x='60' y='120' width='30' height='8' rx='4' fill='white' opacity='0.4'/>
-  <rect x='96' y='120' width='36' height='8' rx='4' fill='white' opacity='0.2'/>
-  <rect x='60' y='136' width='72' height='6' rx='3' fill='white' opacity='0.15'/>
-</svg>
