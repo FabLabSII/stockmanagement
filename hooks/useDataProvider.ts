@@ -36,11 +36,18 @@ export function useDataProvider() {
     if (typeof window !== 'undefined') {
         const stored = window.localStorage.getItem(SETTINGS_KEY);
         if (stored) {
-            try { 
+            try {
               const parsed = JSON.parse(stored);
-              return { ...defaults, ...parsed }; 
-            } catch (e) { 
-              return defaults; 
+              const merged = { ...defaults, ...parsed };
+              // Env vars always win when set at build time
+              if (envUrl) merged.supabaseUrl = envUrl;
+              if (envKey) merged.supabaseKey = envKey;
+              if (envEmailService) merged.emailjsServiceId = envEmailService;
+              if (envEmailTemplate) merged.emailjsTemplateId = envEmailTemplate;
+              if (envEmailPublic) merged.emailjsPublicKey = envEmailPublic;
+              return merged;
+            } catch (e) {
+              return defaults;
             }
         }
     }
