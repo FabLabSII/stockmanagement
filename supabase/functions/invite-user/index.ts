@@ -20,7 +20,7 @@ Deno.serve(async (req) => {
 
     const redirect = redirectTo || 'https://fablabsii.web.app'
 
-    // Tentative d'invitation (nouvel utilisateur)
+    // Tentative d'invitation (nouvel utilisateur — envoie l'email via Supabase/Resend)
     const { data: inviteData, error: inviteError } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
       redirectTo: redirect,
       data: { full_name: name ?? '', role: role ?? 'Membre' },
@@ -33,21 +33,25 @@ Deno.serve(async (req) => {
       })
     }
 
-    // Utilisateur déjà existant → envoyer un lien de récupération par email via SMTP
+    // Utilisateur déjà existant → générer un lien de récupération (sans SMTP)
     const alreadyExists = inviteError.message.toLowerCase().includes('already')
       || inviteError.message.toLowerCase().includes('registered')
       || inviteError.message.toLowerCase().includes('exists')
 
     if (!alreadyExists) throw inviteError
 
-    // resetPasswordForEmail envoie réellement un email via le SMTP configuré (Gmail)
-    const { error: resetError } = await supabaseAdmin.auth.resetPasswordForEmail(email, {
-      redirectTo: redirect,
+    const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+      type: 'recovery',
+      email,
+      options: { redirectTo: redirect },
     })
 
-    if (resetError) throw resetError
+    if (linkError) throw linkError
 
-    return new Response(JSON.stringify({ type: 'recovery' }), {
+    return new Response(JSON.stringify({
+      type: 'recovery',
+      action_link: linkData.properties.action_link,
+    }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       status: 200,
     })
