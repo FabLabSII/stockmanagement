@@ -73,7 +73,7 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
       </div>
 
       <div className="bg-white rounded-xl shadow-sm border border-slate-200">
-        <div className="p-6 border-b border-slate-100 flex justify-between items-center">
+        <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
           <div>
             <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
               <ShoppingCart className="w-5 h-5 text-indigo-600" />
@@ -82,11 +82,11 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
             <p className="text-sm text-slate-500 mt-1">Articles sous le seuil minimum à réapprovisionner.</p>
           </div>
           {needsOrder.length > 0 && (
-            <div className="flex gap-2">
+            <div className="flex gap-2 shrink-0">
               <button onClick={exportCSV}
-                className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-700 rounded-lg hover:bg-emerald-100 transition-colors font-medium border border-emerald-200">
-                <Download className="w-4 h-4" />
-                Exporter CSV
+                className="flex items-center gap-2 px-3 py-2 bg-emerald-50 text-emerald-700 rounded-lg hover:bg-emerald-100 transition-colors font-medium border border-emerald-200 text-sm">
+                <Download className="w-4 h-4 shrink-0" />
+                <span>CSV</span>
               </button>
               <button
                 onClick={() => printTable(
@@ -107,9 +107,9 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
                     ['TOTAL', '', '', '', '', estimatedCost.toFixed(2) + ' €', ''],
                   ]
                 )}
-                className="flex items-center gap-2 px-4 py-2 bg-slate-50 text-slate-700 rounded-lg hover:bg-slate-100 transition-colors font-medium border border-slate-200">
-                <Printer className="w-4 h-4" />
-                Imprimer
+                className="flex items-center gap-2 px-3 py-2 bg-slate-50 text-slate-700 rounded-lg hover:bg-slate-100 transition-colors font-medium border border-slate-200 text-sm">
+                <Printer className="w-4 h-4 shrink-0" />
+                <span>Imprimer</span>
               </button>
             </div>
           )}
