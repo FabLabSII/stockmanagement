@@ -20,6 +20,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings, sup
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [recoveryLink, setRecoveryLink] = useState<string | null>(null);
 
   const isConfigured = !!(settings.supabaseUrl && settings.supabaseKey && settings.supabaseUrl.startsWith('http'));
 
@@ -89,9 +90,25 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings, sup
 
       if (authMode === 'reset') {
         const redirectTo = window.location.origin + window.location.pathname.replace(/\/+$/, '');
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, { redirectTo });
-        if (resetError) throw resetError;
-        setSuccessMsg("Si un compte existe, un lien de réinitialisation a été envoyé.");
+        // Passe par l'Edge Function pour contourner le SMTP (même chemin que le resend admin)
+        const res = await fetch(`${settings.supabaseUrl}/functions/v1/invite-user`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${settings.supabaseKey}`,
+            'apikey': settings.supabaseKey,
+          },
+          body: JSON.stringify({ email: normalizedEmail, redirectTo }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || "Erreur lors de la récupération.");
+        if (data.action_link) {
+          // SMTP indisponible : afficher le lien directement pour que l'utilisateur puisse cliquer
+          setRecoveryLink(data.action_link);
+          setSuccessMsg("Cliquez sur le bouton ci-dessous pour accéder à la réinitialisation :");
+        } else {
+          setSuccessMsg("Un lien de réinitialisation a été envoyé à votre adresse email.");
+        }
       }
       else if (authMode === 'update-password' || authMode === 'accept-invite') {
         if (password !== confirmPassword) throw new Error("Les deux mots de passe ne correspondent pas.");
@@ -138,11 +155,19 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings, sup
                   <CheckCircle2 className="w-8 h-8 text-emerald-500" />
                 </div>
                 <p className="text-slate-300 text-sm mb-6">{successMsg}</p>
+                {recoveryLink && (
+                  <a
+                    href={recoveryLink}
+                    className="block w-full bg-indigo-600 text-white py-3 rounded-2xl font-black text-sm hover:bg-indigo-500 transition-all text-center mb-4"
+                  >
+                    Réinitialiser mon mot de passe →
+                  </a>
+                )}
                 <button
-                  onClick={() => { setSuccessMsg(null); setAuthMode('login'); }}
+                  onClick={() => { setSuccessMsg(null); setRecoveryLink(null); setAuthMode('login'); }}
                   className="text-indigo-400 text-xs font-bold uppercase tracking-widest hover:text-indigo-300 transition-colors"
                 >
-                  Continuer
+                  Retour à la connexion
                 </button>
               </div>
             ) : (
