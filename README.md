@@ -11,7 +11,7 @@ Application de gestion de stock et de parc machines pour le FabLab SII, dévelop
 - **Réservations** : Créneaux machines avec détection de conflits et vue calendrier.
 - **Bon de Commande** : Liste auto des articles à réapprovisionner, export CSV/PDF.
 - **Équipe** : Gestion des accès (Admin / Membre / Stagiaire / Élève), invitations par email Supabase.
-- **Notifications email** : Alertes automatiques (stock faible, maintenance, prêts) via EmailJS.
+- **Notifications email** : Alertes automatiques (stock faible, maintenance, prêts, réservations) via EmailJS.
 - **Assistant IA** : Chatbot intégré (Google Gemini) pour localiser du matériel ou suggérer des projets.
 
 ## Stack technique
@@ -101,7 +101,7 @@ GEMINI_API_KEY=votre_api_key_gemini
 
 Les mêmes variables doivent être déclarées dans **GitHub → Settings → Secrets and variables → Actions** pour que GitHub Pages fonctionne.
 
-> EmailJS est utilisé uniquement pour les **notifications** (stock faible, maintenance, prêts). Les **invitations** passent exclusivement par Supabase Edge Functions.
+> EmailJS est utilisé uniquement pour les **notifications** (stock faible, maintenance, prêts, réservations). Les **invitations** passent exclusivement par Supabase Edge Functions.
 
 ---
 
@@ -144,7 +144,7 @@ stockmanagement/
 ├── hooks/
 │   └── useDataProvider.ts    # Client Supabase, chargement données, settings
 ├── services/
-│   ├── notificationService.ts  # Notifications EmailJS (stock, maintenance, prêts)
+│   ├── notificationService.ts  # Notifications EmailJS (stock, maintenance, prêts, réservations)
 │   ├── geminiService.ts
 │   └── mockData.ts
 ├── supabase/
