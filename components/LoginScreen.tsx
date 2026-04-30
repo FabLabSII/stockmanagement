@@ -52,8 +52,12 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings }) =
 
       if (type === 'invite') {
         if (tokenHash) {
+          sessionStorage.setItem('awaitingPasswordSetup', '1');
           const { error: verifyErr } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'invite' });
-          if (verifyErr) { setError("Lien d'invitation invalide ou expiré."); return; }
+          if (verifyErr) {
+            sessionStorage.removeItem('awaitingPasswordSetup');
+            setError("Lien d'invitation invalide ou expiré."); return;
+          }
         }
         setAuthMode('accept-invite');
         window.history.replaceState({}, document.title, window.location.pathname);
@@ -89,6 +93,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings }) =
       else if (authMode === 'update-password' || authMode === 'accept-invite') {
         const { error: updError } = await supabase.auth.updateUser({ password });
         if (updError) throw updError;
+        sessionStorage.removeItem('awaitingPasswordSetup');
         setSuccessMsg(authMode === 'accept-invite' ? "Mot de passe défini ! Bienvenue sur FabStock." : "Mot de passe mis à jour !");
         setTimeout(() => { setAuthMode('login'); }, 3000);
       }

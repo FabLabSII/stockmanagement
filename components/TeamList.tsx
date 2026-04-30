@@ -14,7 +14,7 @@ interface TeamListProps {
   supabase?: SupabaseClient | null;
 }
 
-const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMember, onEditMember, currentUser, settings, supabase }) => {
+const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMember, onEditMember, currentUser, settings }) => {
   const [isAdding, setIsAdding] = useState(false);
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberEmail, setNewMemberEmail] = useState('');
@@ -68,10 +68,19 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
     setResendingId(member.id);
     setStatusMsg(null);
     try {
-      if (!supabase) throw new Error("Client Supabase non initialisé.");
+      if (!settings?.supabaseUrl) throw new Error("URL Supabase manquante.");
       const redirectTo = window.location.origin + window.location.pathname.replace(/\/+$/, '');
-      const { error } = await supabase.auth.resetPasswordForEmail(member.email, { redirectTo });
-      if (error) throw error;
+      const res = await fetch(`${settings.supabaseUrl}/functions/v1/invite-user`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${settings.supabaseKey}`,
+          'apikey': settings.supabaseKey ?? '',
+        },
+        body: JSON.stringify({ email: member.email, name: member.name, role: member.role, redirectTo }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(`[${res.status}] ${data?.error ?? JSON.stringify(data)}`);
       resendCooldowns.current[member.id] = Date.now();
       setStatusMsg({ type: 'success', text: `Lien de connexion envoyé à ${member.email}` });
     } catch (error: any) {

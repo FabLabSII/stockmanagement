@@ -61,6 +61,10 @@ const App: React.FC = () => {
     }
 
     const resolveUser = async (user: any) => {
+        if (sessionStorage.getItem('awaitingPasswordSetup')) {
+            setAuthLoading(false);
+            return;
+        }
         if (!user) {
             setCurrentUser(null);
             setAuthLoading(false);
