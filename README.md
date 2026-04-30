@@ -4,10 +4,14 @@ Application de gestion de stock et de parc machines pour le FabLab SII, dévelop
 
 ## Fonctionnalités
 
-- **Inventaire** : Suivi des consommables (PLA, électronique, bois…) avec historique des mouvements.
-- **Parc Machines** : Suivi de l'état des équipements (imprimantes 3D, CNC, découpeuses laser…).
-- **Maintenance** : Tickets de maintenance et suivi des réparations.
-- **Équipe** : Gestion des droits d'accès (Admin / Membre / Stagiaire) et invitations par email.
+- **Inventaire** : Suivi des consommables (PLA, électronique, bois…) avec historique des mouvements, QR codes, export CSV/PDF.
+- **Parc Machines** : Suivi de l'état des équipements avec photos, statuts et fiches.
+- **Maintenance** : Tickets de maintenance avec assignation et suivi.
+- **Prêts & Emprunts** : Suivi des articles sortis, alertes de retard, rappel J-1.
+- **Réservations** : Créneaux machines avec détection de conflits et vue calendrier.
+- **Bon de Commande** : Liste auto des articles à réapprovisionner, export CSV/PDF.
+- **Équipe** : Gestion des accès (Admin / Membre / Stagiaire / Élève), invitations par email Supabase.
+- **Notifications email** : Alertes automatiques (stock faible, maintenance, prêts) via EmailJS.
 - **Assistant IA** : Chatbot intégré (Google Gemini) pour localiser du matériel ou suggérer des projets.
 
 ## Stack technique
@@ -15,22 +19,23 @@ Application de gestion de stock et de parc machines pour le FabLab SII, dévelop
 | Couche | Technologie |
 |---|---|
 | Frontend | React 19, Tailwind CSS (CDN), Lucide Icons, Recharts |
-| Backend / Auth | Supabase |
+| Backend / Auth | Supabase (PostgreSQL, Auth, Edge Functions) |
+| Email invitations | Supabase Auth + Edge Functions (`invite-user`) |
+| Notifications email | EmailJS (`@emailjs/browser`) |
 | IA | Google Gemini API |
 | Build | Vite + TypeScript |
-| Hébergement | Firebase Hosting |
+| Hébergement principal | Firebase Hosting (`fablabsii.web.app`) |
+| Hébergement secondaire | GitHub Pages (`fablabsii.github.io/stockmanagement/`) |
 
 ---
 
 ## Prérequis
 
-Avant de commencer, assurez-vous d'avoir installé :
-
-- [Node.js](https://nodejs.org/) v18 ou supérieur (`node -v`)
-- [Git](https://git-scm.com/) (`git --version`)
-- [Firebase CLI](https://firebase.google.com/docs/cli) (`npm install -g firebase-tools`)
-- Un compte [Firebase](https://console.firebase.google.com/) avec un projet nommé `fablabsii`
-- Un accès SSH configuré vers [GitHub](https://github.com/FabLabSII/stockmanagement) (ou un Personal Access Token)
+- [Node.js](https://nodejs.org/) v18 ou supérieur
+- [Git](https://git-scm.com/)
+- [Firebase CLI](https://firebase.google.com/docs/cli) — `npm install -g firebase-tools`
+- Un projet Firebase `fablabsii` dans la console
+- Un projet Supabase configuré (voir section Configuration)
 
 ---
 
@@ -39,112 +44,51 @@ Avant de commencer, assurez-vous d'avoir installé :
 ```bash
 git clone git@github.com:FabLabSII/stockmanagement.git
 cd stockmanagement
-```
-
-## 2. Installer les dépendances
-
-```bash
 npm install
 ```
 
-## 3. Lancer en développement (optionnel)
+---
+
+## 2. Lancer en développement
 
 ```bash
 npm run dev
+# Application accessible sur http://localhost:5173
 ```
-
-L'application est accessible sur `http://localhost:3000`.
 
 ---
 
-## 4. Construire la version de production
+## 3. Construire la version de production
 
 ```bash
 npm run build
 ```
 
-Cette commande :
-1. Vérifie les types TypeScript (`tsc`)
-2. Compile et minifie l'application dans le répertoire `dist/`
-
-Le répertoire `dist/` contient les fichiers statiques prêts à être déployés. Il n'est **pas versionné** (exclu par `.gitignore`).
-
-> **Important** : La configuration Vite utilise `base: '/'` pour Firebase Hosting. Ne pas modifier cette valeur sauf si vous changez d'hébergeur.
+Génère le répertoire `dist/` (non versionné). La base Vite est configurée dynamiquement :
+- Firebase Hosting → `base: '/'`
+- GitHub Pages → `base: '/stockmanagement/'` (via `VITE_BASE_PATH` injecté par le workflow Actions)
 
 ---
 
-## 5. Mettre à jour le dépôt GitHub
+## 4. Déployer
 
-Après chaque modification du code source, versionner et pousser les changements :
-
-```bash
-# Vérifier l'état des fichiers modifiés
-git status
-
-# Ajouter les fichiers modifiés (ajuster les chemins si nécessaire)
-git add components/MonFichier.tsx
-
-# Ou ajouter tous les fichiers modifiés d'un coup
-git add -A
-
-# Créer un commit
-git commit -m "Description claire de la modification"
-
-# Pousser vers GitHub
-git push origin main
-```
-
-> Le répertoire `dist/` et `node_modules/` sont exclus automatiquement par `.gitignore` — ne les ajoutez pas manuellement.
-
----
-
-## 6. Déployer sur Firebase Hosting
-
-### 6.1 Se connecter à Firebase (première fois uniquement)
-
-```bash
-firebase login
-```
-
-### 6.2 Déployer
-
-```bash
-firebase deploy --only hosting --project fablabsii
-```
-
-Cette commande envoie le contenu du répertoire `dist/` vers Firebase Hosting.
-
-À la fin du déploiement, l'URL de l'application est affichée :
-
-```
-Hosting URL: https://fablabsii.web.app
-```
-
-### 6.3 Workflow complet (build + déploiement en une seule fois)
+### Firebase Hosting (site principal)
 
 ```bash
 npm run build && firebase deploy --only hosting --project fablabsii
 ```
 
+URL : `https://fablabsii.web.app`
+
+### GitHub Pages (site secondaire)
+
+Le déploiement est automatique via GitHub Actions à chaque `git push origin main`.
+
 ---
 
-## 7. Configuration de l'application
+## 5. Variables d'environnement
 
-L'application nécessite une connexion Supabase pour fonctionner en mode cloud. Sans configuration, elle tourne en mode démo avec des données fictives.
-
-### Via l'interface
-
-Au premier lancement, cliquez sur l'icône **Paramètres** (roue crantée, en haut à droite de l'écran de connexion) et renseignez :
-
-- **URL Supabase** : `https://xxxx.supabase.co`
-- **Clé publique Supabase** (anon key)
-- **EmailJS** : Service ID, Template ID, Public Key (pour les invitations par email)
-
-Ces paramètres sont sauvegardés dans le `localStorage` du navigateur.
-
-### Via variables d'environnement (optionnel)
-
-Créez un fichier `.env` à la racine du projet :
+Créer un fichier `.env` à la racine (jamais commité) :
 
 ```env
 VITE_SUPABASE_URL=https://xxxx.supabase.co
@@ -155,59 +99,113 @@ VITE_EMAILJS_PUBLIC_KEY=votre_public_key
 GEMINI_API_KEY=votre_api_key_gemini
 ```
 
-> Le fichier `.env` est exclu du dépôt par `.gitignore`. Ne le commitez jamais.
+Les mêmes variables doivent être déclarées dans **GitHub → Settings → Secrets and variables → Actions** pour que GitHub Pages fonctionne.
+
+> EmailJS est utilisé uniquement pour les **notifications** (stock faible, maintenance, prêts). Les **invitations** passent exclusivement par Supabase Edge Functions.
 
 ---
 
-## 8. Structure du projet
+## 6. Supabase Edge Functions
+
+Deux Edge Functions sont déployées sur le projet Supabase :
+
+| Fonction | Rôle |
+|---|---|
+| `invite-user` | Invitation des membres (new invite, resend, reset mot de passe) |
+| `send-notification` | Réservée (non active — EmailJS conservé pour les notifications) |
+
+### Redéployer après modification
+
+```bash
+npx supabase@latest functions deploy invite-user --project-ref zroptqfkhmjljomhoebk
+```
+
+Les secrets `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` sont injectés automatiquement par Supabase.
+
+---
+
+## 7. Structure du projet
 
 ```
 stockmanagement/
-├── components/          # Composants React
-│   ├── LoginScreen.tsx
+├── components/
+│   ├── LoginScreen.tsx       # Auth : login, reset, accept-invite
+│   ├── TeamList.tsx          # Gestion équipe + invitations
 │   ├── Dashboard.tsx
 │   ├── InventoryList.tsx
 │   ├── MachineList.tsx
 │   ├── MaintenancePanel.tsx
-│   ├── TeamList.tsx
+│   ├── LoanPanel.tsx
+│   ├── ReservationPanel.tsx
+│   ├── OrderPanel.tsx
 │   ├── Sidebar.tsx
 │   ├── SettingsModal.tsx
 │   └── AIAssistant.tsx
 ├── hooks/
-│   └── useDataProvider.ts   # Gestion des données (Supabase / mock)
+│   └── useDataProvider.ts    # Client Supabase, chargement données, settings
 ├── services/
-│   ├── geminiService.ts     # Intégration Google Gemini
-│   └── mockData.ts          # Données de démonstration
-├── types.ts                 # Types TypeScript partagés
-├── App.tsx                  # Composant racine
-├── index.tsx                # Point d'entrée
-├── index.html               # Template HTML
-├── vite.config.ts           # Configuration Vite (base: '/')
-├── firebase.json            # Configuration Firebase Hosting
-├── tsconfig.json
+│   ├── notificationService.ts  # Notifications EmailJS (stock, maintenance, prêts)
+│   ├── geminiService.ts
+│   └── mockData.ts
+├── supabase/
+│   └── functions/
+│       ├── invite-user/index.ts       # Edge Function invitations
+│       └── send-notification/index.ts # Edge Function notifications (réservée)
+├── types.ts
+├── App.tsx                   # Composant racine, gestion auth session
+├── index.tsx                 # Point d'entrée — détection URL invite/recovery
+├── vite.config.ts            # base: process.env.VITE_BASE_PATH ?? '/'
+├── firebase.json
+├── tsconfig.json             # supabase/functions exclus de la compilation
 └── package.json
 ```
 
 ---
 
+## 8. Flux d'authentification
+
+### Connexion normale
+Email + mot de passe → `supabase.auth.signInWithPassword`
+
+### Invitation d'un nouveau membre (Admin)
+```
+Admin → "Habiliter & Inviter" → Edge Function invite-user
+  └─ inviteUserByEmail → email Supabase envoyé automatiquement
+       └─ Membre clique le lien → fablabsii.web.app#type=invite
+            └─ LoginScreen détecte le flag (posé dans index.tsx avant que
+               supabase-js efface le hash) → formulaire "Choisir un mot de passe"
+                    └─ updateUser({ password }) → connecté ✓
+```
+
+### Renvoi d'invitation (bouton ↺ dans l'onglet Équipe)
+- Utilisateur **non confirmé** (n'a jamais cliqué le lien) → suppression + réinvitation → email envoyé ✓
+- Utilisateur **confirmé** (compte actif) → génération d'un lien de récupération affiché avec bouton Copier
+
+### Mot de passe oublié
+```
+Login → "Mot de passe oublié ?" → email → Edge Function invite-user
+  └─ generateLink({ type: 'recovery' }) → lien affiché directement sur l'écran
+       └─ Clic "Réinitialiser mon mot de passe →" → formulaire "Nouveau mot de passe"
+            └─ updateUser({ password }) → connecté ✓
+```
+
+> Le SMTP Gmail configuré dans Supabase est instable pour les emails de récupération. Tous les flux de récupération passent par l'Edge Function (admin API + generateLink) pour contourner cette dépendance.
+
+---
+
 ## Problèmes fréquents
 
-### L'application affiche un fond sombre sans contenu
-
-Vérifiez que `vite.config.ts` contient bien `base: '/'` et non `base: '/fablab/'`. Reconstruisez et redéployez.
-
-### Erreur TypeScript au build
-
-Corrigez les erreurs signalées, puis relancez `npm run build`.
-
-### Le déploiement Firebase échoue
-
-Vérifiez que vous êtes connecté (`firebase login`) et que le projet `fablabsii` existe dans votre console Firebase.
-
 ### L'écran de connexion reste bloqué en chargement
-
-Des credentials Supabase invalides peuvent être stockés dans le `localStorage`. Ouvrez la console du navigateur (F12), puis :
+Credentials Supabase invalides dans le `localStorage`. Ouvrir la console (F12) :
 ```javascript
 localStorage.clear()
 ```
-Rechargez la page.
+
+### GitHub Pages : fond noir / "Invalid API key"
+Vérifier que les secrets GitHub Actions sont correctement renseignés (Settings → Secrets → Actions). Après ajout, relancer manuellement le workflow.
+
+### Build TypeScript échoue avec des erreurs Deno
+Normal si on compile les Edge Functions. Vérifier que `supabase/functions` est bien dans la liste `exclude` de `tsconfig.json`.
+
+### Notifications EmailJS ne partent pas
+Vérifier que `VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID` et `VITE_EMAILJS_PUBLIC_KEY` sont définis dans `.env` (Firebase) et dans les secrets GitHub Actions (GitHub Pages).
