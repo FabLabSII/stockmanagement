@@ -1,6 +1,6 @@
 
-import React, { useState, useMemo, useRef } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import React, { useState, useRef } from 'react';
+import { SupabaseClient } from '@supabase/supabase-js';
 import { TeamMember, AppSettings } from '../types';
 import { Users, UserPlus, Trash2, Pencil, Send, Loader2, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 interface TeamListProps {
@@ -11,9 +11,10 @@ interface TeamListProps {
   onEditMember?: (member: TeamMember) => void;
   currentUser: TeamMember;
   settings?: AppSettings;
+  supabase?: SupabaseClient | null;
 }
 
-const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMember, onEditMember, currentUser, settings }) => {
+const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMember, onEditMember, currentUser, settings, supabase }) => {
   const [isAdding, setIsAdding] = useState(false);
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberEmail, setNewMemberEmail] = useState('');
@@ -24,11 +25,6 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
   const resendCooldowns = useRef<Record<string, number>>({});
   
   const isAdmin = currentUser.role === 'Admin';
-
-  const supabase = useMemo(() => {
-    if (!settings?.supabaseUrl || !settings?.supabaseKey) return null;
-    return createClient(settings.supabaseUrl, settings.supabaseKey);
-  }, [settings?.supabaseUrl, settings?.supabaseKey]);
 
   const sendInvite = async (name: string, email: string, role: string) => {
     if (!settings?.supabaseUrl) {

@@ -316,7 +316,7 @@ const App: React.FC = () => {
             {currentView === 'orders' && <OrderPanel items={items} />}
             {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} currentUser={currentUser} />}
             {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}
-            {currentView === 'team' && <TeamList members={teamMembers} onAddMember={handleAddMember} onUpdateMember={handleUpdateMember} onDeleteMember={handleDeleteMember} onEditMember={setEditingMember} currentUser={currentUser} settings={settings} />}
+            {currentView === 'team' && <TeamList members={teamMembers} onAddMember={handleAddMember} onUpdateMember={handleUpdateMember} onDeleteMember={handleDeleteMember} onEditMember={setEditingMember} currentUser={currentUser} settings={settings} supabase={supabase} />}
             {currentView === 'assistant' && <AIAssistant inventory={items} />}
         </div>
       </main>
