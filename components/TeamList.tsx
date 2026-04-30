@@ -30,18 +30,27 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
     const functionUrl = `${settings.supabaseUrl}/functions/v1/invite-user`;
     const redirectTo = window.location.origin + window.location.pathname.replace(/\/+$/, '');
 
-    const res = await fetch(functionUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${settings.supabaseKey}`,
-        'apikey': settings.supabaseKey,
-      },
-      body: JSON.stringify({ email, name, role, redirectTo }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(functionUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${settings.supabaseKey}`,
+          'apikey': settings.supabaseKey,
+        },
+        body: JSON.stringify({ email, name, role, redirectTo }),
+      });
+    } catch (netErr: any) {
+      throw new Error(`Réseau : ${netErr.message}`);
+    }
 
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Erreur lors de l'envoi de l'invitation");
+    let data: any = {};
+    try { data = await res.json(); } catch {
+      throw new Error(`Réponse invalide de l'Edge Function (HTTP ${res.status})`);
+    }
+
+    if (!res.ok) throw new Error(`[HTTP ${res.status}] ${data?.error ?? JSON.stringify(data)}`);
     return data;
   };
 
