@@ -2,13 +2,13 @@ import { GoogleGenAI, Type } from "@google/genai";
 import { InventoryItem, Category, FabLabLocation } from '../types';
 
 export const analyzeItemText = async (text: string): Promise<any> => {
-  if (!process.env.API_KEY) throw new Error("API Key Gemini manquante.");
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  if (!process.env.GEMINI_API_KEY) throw new Error("API Key Gemini manquante.");
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
   try {
     const locations = Object.values(FabLabLocation).join(', ');
     const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
+      model: "gemini-2.0-flash",
       contents: `Analyse le texte suivant décrivant un matériel de FabLab : "${text}".
       
       Règles strictes :
@@ -42,8 +42,8 @@ export const analyzeItemText = async (text: string): Promise<any> => {
 };
 
 export const getFabLabAdvice = async (query: string, inventory: InventoryItem[]): Promise<string> => {
-    if (!process.env.API_KEY) return "Veuillez configurer votre clé API Gemini.";
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    if (!process.env.GEMINI_API_KEY) return "Veuillez configurer votre clé API Gemini.";
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
     try {
         const inventoryContext = inventory.map(i => 
@@ -60,7 +60,7 @@ export const getFabLabAdvice = async (query: string, inventory: InventoryItem[])
         Sois technique, concis et utile. Indique précisément l'emplacement si l'objet est en stock.`;
 
         const response = await ai.models.generateContent({
-            model: "gemini-3-flash-preview",
+            model: "gemini-2.0-flash",
             contents: prompt,
         });
 
