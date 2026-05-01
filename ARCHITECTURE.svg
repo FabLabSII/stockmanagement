@@ -1,247 +1,244 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 720" font-family="'Segoe UI', Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 730" font-family="'Segoe UI',Arial,sans-serif">
   <defs>
-    <marker id="ag" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#6b7280"/></marker>
-    <marker id="aa" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#f59e0b"/></marker>
-    <marker id="ai" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#6366f1"/></marker>
-    <marker id="av" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#4ade80"/></marker>
-    <marker id="ao" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#fb923c"/></marker>
-    <marker id="as" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#94a3b8"/></marker>
-    <marker id="ar" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#f87171"/></marker>
-    <marker id="ap" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#a78bfa"/></marker>
+    <marker id="ag"  markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#6b7280"/></marker>
+    <marker id="aa"  markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#f59e0b"/></marker>
+    <marker id="ai"  markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#6366f1"/></marker>
+    <marker id="av"  markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#4ade80"/></marker>
+    <marker id="ao"  markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#fb923c"/></marker>
+    <marker id="as"  markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#94a3b8"/></marker>
+    <marker id="ar"  markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#f87171"/></marker>
+    <marker id="ap"  markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#a78bfa"/></marker>
   </defs>
 
-  <!-- Background -->
-  <rect width="980" height="720" fill="#0d1117"/>
-  <!-- Subtle grid -->
-  <g stroke="#ffffff" stroke-opacity="0.025" stroke-width="1">
-    <line x1="0" y1="100" x2="980" y2="100"/><line x1="0" y1="200" x2="980" y2="200"/>
-    <line x1="0" y1="300" x2="980" y2="300"/><line x1="0" y1="400" x2="980" y2="400"/>
-    <line x1="0" y1="500" x2="980" y2="500"/><line x1="0" y1="600" x2="980" y2="600"/>
-    <line x1="200" y1="0" x2="200" y2="720"/><line x1="400" y1="0" x2="400" y2="720"/>
-    <line x1="600" y1="0" x2="600" y2="720"/><line x1="800" y1="0" x2="800" y2="720"/>
+  <!-- ── Background ── -->
+  <rect width="1100" height="730" fill="#0d1117"/>
+  <g stroke="#fff" stroke-opacity="0.03" stroke-width="1">
+    <line x1="0"    y1="145" x2="1100" y2="145"/>
+    <line x1="0"    y1="260" x2="1100" y2="260"/>
+    <line x1="0"    y1="445" x2="1100" y2="445"/>
+    <line x1="0"    y1="610" x2="1100" y2="610"/>
+    <line x1="220"  y1="0"   x2="220"  y2="730"/>
+    <line x1="550"  y1="0"   x2="550"  y2="730"/>
+    <line x1="880"  y1="0"   x2="880"  y2="730"/>
   </g>
 
-  <!-- ── TITLE ── -->
-  <text x="490" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#e2e8f0" letter-spacing="1">Architecture FabStock SII</text>
-  <line x1="160" y1="38" x2="820" y2="38" stroke="#30363d" stroke-width="1"/>
+  <!-- ── Title ── -->
+  <text x="550" y="28" text-anchor="middle" font-size="16" font-weight="bold" fill="#e2e8f0" letter-spacing="1">
+    Architecture FabStock SII — Écosystème technique
+  </text>
+  <line x1="120" y1="36" x2="980" y2="36" stroke="#30363d" stroke-width="1"/>
 
-  <!-- ══════════════════════════════════════════ -->
-  <!-- ROW 1 — CI/CD                              -->
-  <!-- ══════════════════════════════════════════ -->
+  <!-- ════════════════════════════════════════════════════════ -->
+  <!--  ZONE 1 — CI / CD                                       -->
+  <!-- ════════════════════════════════════════════════════════ -->
+  <rect x="10" y="44" width="720" height="100" rx="10" fill="#12101f" stroke="#312e81" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="22" y="58" font-size="9" fill="#6d28d9" font-weight="bold">CI / CD</text>
 
-  <!-- Section badge -->
-  <rect x="18" y="52" width="50" height="18" rx="4" fill="#21262d"/>
-  <text x="43" y="65" text-anchor="middle" font-size="9" fill="#8b949e">CI / CD</text>
+  <!-- [Dev] -->
+  <rect x="20"  y="55" width="115" height="80" rx="8" fill="#1a1030" stroke="#4c1d95" stroke-width="1.5"/>
+  <text x="77"  y="84"  text-anchor="middle" font-size="22">👨‍💻</text>
+  <text x="77"  y="105" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">Développeur</text>
+  <text x="77"  y="120" text-anchor="middle" font-size="9"  fill="#6e7681">VS Code</text>
 
-  <!-- [Développeur] x=18 y=76 w=115 h=75 -->
-  <rect x="18" y="76" width="115" height="75" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
-  <text x="75" y="104" text-anchor="middle" font-size="24">👨‍💻</text>
-  <text x="75" y="124" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">Développeur</text>
-  <text x="75" y="140" text-anchor="middle" font-size="9" fill="#6e7681">VS Code · Local</text>
+  <!-- Dev→GitHub -->
+  <line x1="135" y1="95" x2="172" y2="95" stroke="#6b7280" stroke-width="1.5" marker-end="url(#ag)"/>
+  <text x="153" y="88" text-anchor="middle" font-size="8" fill="#6b7280">git push</text>
 
-  <!-- Arrow Dev→GitHub -->
-  <line x1="133" y1="114" x2="168" y2="114" stroke="#6b7280" stroke-width="1.5" marker-end="url(#ag)"/>
-  <text x="150" y="108" text-anchor="middle" font-size="8" fill="#6b7280">git push</text>
+  <!-- [GitHub] -->
+  <rect x="174" y="55" width="128" height="80" rx="8" fill="#1a1030" stroke="#7c3aed" stroke-width="1.5"/>
+  <circle cx="238" cy="82" r="13" fill="#7c3aed" opacity="0.3"/>
+  <text x="238" y="87" text-anchor="middle" font-size="13" font-weight="bold" fill="#a78bfa">GH</text>
+  <text x="238" y="106" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">GitHub</text>
+  <text x="238" y="120" text-anchor="middle" font-size="9"  fill="#8b949e">Code · Secrets</text>
 
-  <!-- [GitHub] x=170 y=76 w=125 h=75 -->
-  <rect x="170" y="76" width="125" height="75" rx="8" fill="#161b22" stroke="#7c3aed" stroke-width="1.5"/>
-  <circle cx="232" cy="103" r="13" fill="#7c3aed" opacity="0.25"/>
-  <text x="232" y="108" text-anchor="middle" font-size="13" font-weight="bold" fill="#a78bfa">GH</text>
-  <text x="232" y="124" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">GitHub</text>
-  <text x="232" y="140" text-anchor="middle" font-size="9" fill="#8b949e">Code · Secrets</text>
+  <!-- GitHub→Actions -->
+  <line x1="302" y1="95" x2="340" y2="95" stroke="#6b7280" stroke-width="1.5" marker-end="url(#ag)"/>
+  <text x="321" y="88" text-anchor="middle" font-size="8" fill="#6b7280">trigger</text>
 
-  <!-- Arrow GitHub→Actions -->
-  <line x1="295" y1="114" x2="332" y2="114" stroke="#6b7280" stroke-width="1.5" marker-end="url(#ag)"/>
-  <text x="313" y="108" text-anchor="middle" font-size="8" fill="#6b7280">trigger</text>
+  <!-- [GitHub Actions] -->
+  <rect x="342" y="55" width="152" height="80" rx="8" fill="#0f1e3c" stroke="#1d4ed8" stroke-width="1.5"/>
+  <circle cx="418" cy="82" r="13" fill="#1d4ed8" opacity="0.25"/>
+  <text x="418" y="88" text-anchor="middle" font-size="14" fill="#60a5fa">⚙</text>
+  <text x="418" y="106" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">GitHub Actions</text>
+  <text x="418" y="120" text-anchor="middle" font-size="9"  fill="#8b949e">build · test</text>
 
-  <!-- [GitHub Actions] x=334 y=76 w=145 h=75 -->
-  <rect x="334" y="76" width="145" height="75" rx="8" fill="#161b22" stroke="#1d4ed8" stroke-width="1.5"/>
-  <circle cx="406" cy="103" r="13" fill="#1d4ed8" opacity="0.25"/>
-  <text x="406" y="109" text-anchor="middle" font-size="15" fill="#60a5fa">⚙</text>
-  <text x="406" y="124" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">GitHub Actions</text>
-  <text x="406" y="140" text-anchor="middle" font-size="9" fill="#8b949e">build · deploy Pages</text>
+  <!-- Actions→GitHub Pages -->
+  <line x1="494" y1="95" x2="534" y2="95" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#ap)"/>
+  <text x="514" y="87" text-anchor="middle" font-size="8" fill="#a78bfa">dist/</text>
 
-  <!-- Arrow Actions→GitHub Pages -->
-  <line x1="479" y1="114" x2="516" y2="114" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#ap)"/>
-  <text x="497" y="108" text-anchor="middle" font-size="8" fill="#a78bfa">dist/</text>
+  <!-- [GitHub Pages] secondary -->
+  <rect x="536" y="55" width="140" height="80" rx="8" fill="#1a1030" stroke="#6d28d9" stroke-width="1.5"/>
+  <text x="606" y="82"  text-anchor="middle" font-size="20">📄</text>
+  <text x="606" y="104" text-anchor="middle" font-size="11" font-weight="bold" fill="#a78bfa">GitHub Pages</text>
+  <text x="606" y="118" text-anchor="middle" font-size="9"  fill="#8b949e">fablabsii.github.io</text>
 
-  <!-- [GitHub Pages] x=518 y=76 w=140 h=75 -->
-  <rect x="518" y="76" width="140" height="75" rx="8" fill="#1a1030" stroke="#7c3aed" stroke-width="1.5"/>
-  <text x="588" y="104" text-anchor="middle" font-size="20">📄</text>
-  <text x="588" y="124" text-anchor="middle" font-size="11" font-weight="bold" fill="#a78bfa">GitHub Pages</text>
-  <text x="588" y="140" text-anchor="middle" font-size="9" fill="#8b949e">fablabsii.github.io</text>
+  <!-- Dashed arc Dev → Firebase (manuel) over the top -->
+  <path d="M 77 55 Q 77 14 835 14 Q 900 14 900 55"
+        fill="none" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="5,3"
+        marker-end="url(#aa)"/>
+  <text x="480" y="11" text-anchor="middle" font-size="8" fill="#f59e0b">firebase deploy (manuel)</text>
 
-  <!-- Dashed arc Dev → Firebase (manual deploy) -->
-  <path d="M 75 76 Q 75 30 730 30 Q 800 30 800 76" fill="none" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#aa)"/>
-  <text x="430" y="22" text-anchor="middle" font-size="8" fill="#f59e0b">firebase deploy (manuel)</text>
+  <!-- ── Firebase Hosting (PRIMARY — outside CI band, right side) ── -->
+  <rect x="756" y="44" width="165" height="100" rx="10" fill="#1c1400" stroke="#f59e0b" stroke-width="2.5"/>
+  <circle cx="838" cy="82" r="16" fill="#f59e0b" opacity="0.18"/>
+  <text x="838" y="88"  text-anchor="middle" font-size="18" fill="#fbbf24">🔥</text>
+  <text x="838" y="108" text-anchor="middle" font-size="12" font-weight="bold" fill="#fbbf24">Firebase Hosting</text>
+  <text x="838" y="122" text-anchor="middle" font-size="9"  fill="#d97706">fablabsii.web.app · PRINCIPAL</text>
+  <text x="838" y="135" text-anchor="middle" font-size="8"  fill="#92400e">fablabsii.web.app</text>
 
-  <!-- [Firebase Hosting] x=670 y=76 w=160 h=75 — PRIMARY -->
-  <rect x="670" y="76" width="160" height="75" rx="8" fill="#1c1400" stroke="#f59e0b" stroke-width="2.5"/>
-  <circle cx="750" cy="103" r="13" fill="#f59e0b" opacity="0.2"/>
-  <text x="750" y="109" text-anchor="middle" font-size="16" fill="#fbbf24">🔥</text>
-  <text x="750" y="124" text-anchor="middle" font-size="11" font-weight="bold" fill="#fbbf24">Firebase Hosting</text>
-  <text x="750" y="140" text-anchor="middle" font-size="9" fill="#d97706">fablabsii.web.app · PRINCIPAL</text>
+  <!-- ════════════════════════════════════════════════════════ -->
+  <!--  ZONE 2 — Clients (chargés depuis Firebase)             -->
+  <!-- ════════════════════════════════════════════════════════ -->
+  <rect x="600" y="152" width="480" height="98" rx="10" fill="#0d1628" stroke="#3730a3" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="614" y="166" font-size="9" fill="#6366f1" font-weight="bold">Clients</text>
 
-  <!-- ══════════════════════════════════════════ -->
-  <!-- ROW 2 — Clients                            -->
-  <!-- ══════════════════════════════════════════ -->
+  <!-- Firebase → clients branch -->
+  <line x1="838" y1="144" x2="838" y2="165" stroke="#f59e0b" stroke-width="1.5"/>
+  <path d="M 838 165 L 673 165 L 673 177" fill="none" stroke="#6366f1" stroke-width="1.5" marker-end="url(#ai)"/>
+  <path d="M 838 165 L 838 177"           fill="none" stroke="#6366f1" stroke-width="1.5" marker-end="url(#ai)"/>
+  <path d="M 838 165 L 980 165 L 980 177" fill="none" stroke="#6366f1" stroke-width="1.5" marker-end="url(#ai)"/>
+  <text x="838" y="162" text-anchor="middle" font-size="8" fill="#f59e0b">HTTPS</text>
 
-  <!-- Section badge -->
-  <rect x="18" y="172" width="60" height="18" rx="4" fill="#21262d"/>
-  <text x="48" y="185" text-anchor="middle" font-size="9" fill="#8b949e">Clients</text>
+  <!-- [Web Browser] -->
+  <rect x="618" y="177" width="110" height="66" rx="8" fill="#0d1628" stroke="#4f46e5" stroke-width="1.5"/>
+  <text x="673" y="200" text-anchor="middle" font-size="18">🌐</text>
+  <text x="673" y="219" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">Web</text>
+  <text x="673" y="234" text-anchor="middle" font-size="9"  fill="#8b949e">Chrome · Safari</text>
 
-  <!-- Firebase → (branch to 3 clients) -->
-  <line x1="750" y1="151" x2="750" y2="168" stroke="#f59e0b" stroke-width="1.5"/>
-  <!-- to Web -->
-  <path d="M 750 168 L 547 168 L 547 180" fill="none" stroke="#6366f1" stroke-width="1.5" marker-end="url(#ai)"/>
-  <!-- to PWA -->
-  <path d="M 750 168 L 750 180" fill="none" stroke="#6366f1" stroke-width="1.5" marker-end="url(#ai)"/>
-  <!-- to APK -->
-  <path d="M 750 168 L 895 168 L 895 180" fill="none" stroke="#6366f1" stroke-width="1.5" marker-end="url(#ai)"/>
-  <text x="750" y="163" text-anchor="middle" font-size="8" fill="#6366f1">HTTPS</text>
+  <!-- [PWA] -->
+  <rect x="783" y="177" width="110" height="66" rx="8" fill="#0d1628" stroke="#4f46e5" stroke-width="1.5"/>
+  <text x="838" y="200" text-anchor="middle" font-size="18">📲</text>
+  <text x="838" y="219" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">PWA</text>
+  <text x="838" y="234" text-anchor="middle" font-size="9"  fill="#8b949e">Écran d'accueil</text>
 
-  <!-- [Web Browser] x=490 y=180 w=115 h=68 -->
-  <rect x="490" y="180" width="115" height="68" rx="8" fill="#0d1628" stroke="#4f46e5" stroke-width="1.5"/>
-  <text x="547" y="204" text-anchor="middle" font-size="18">🌐</text>
-  <text x="547" y="224" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">Web</text>
-  <text x="547" y="240" text-anchor="middle" font-size="9" fill="#8b949e">Chrome · Safari</text>
+  <!-- [APK Android] -->
+  <rect x="925" y="177" width="120" height="66" rx="8" fill="#0d1628" stroke="#4f46e5" stroke-width="1.5"/>
+  <text x="985" y="200" text-anchor="middle" font-size="18">🤖</text>
+  <text x="985" y="219" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">APK Android</text>
+  <text x="985" y="234" text-anchor="middle" font-size="9"  fill="#8b949e">Capacitor</text>
 
-  <!-- [PWA] x=692 y=180 w=115 h=68 -->
-  <rect x="692" y="180" width="115" height="68" rx="8" fill="#0d1628" stroke="#4f46e5" stroke-width="1.5"/>
-  <text x="750" y="204" text-anchor="middle" font-size="18">📲</text>
-  <text x="750" y="224" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">PWA</text>
-  <text x="750" y="240" text-anchor="middle" font-size="9" fill="#8b949e">Écran d'accueil</text>
+  <!-- ════════════════════════════════════════════════════════ -->
+  <!--  ZONE 3 — Supabase (Backend)                            -->
+  <!-- ════════════════════════════════════════════════════════ -->
 
-  <!-- [APK Android] x=838 y=180 w=125 h=68 -->
-  <rect x="838" y="180" width="125" height="68" rx="8" fill="#0d1628" stroke="#4f46e5" stroke-width="1.5"/>
-  <text x="900" y="204" text-anchor="middle" font-size="18">🤖</text>
-  <text x="900" y="224" text-anchor="middle" font-size="11" font-weight="bold" fill="#c9d1d9">APK Android</text>
-  <text x="900" y="240" text-anchor="middle" font-size="9" fill="#8b949e">Capacitor</text>
+  <!-- Arrow Clients → Supabase -->
+  <path d="M 673 243 Q 460 258 460 268" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#av)"/>
+  <text x="548" y="256" text-anchor="middle" font-size="8" fill="#4ade80">Auth + Données (REST)</text>
 
-  <!-- ══════════════════════════════════════════ -->
-  <!-- ROW 3 — Supabase                           -->
-  <!-- ══════════════════════════════════════════ -->
+  <!-- Big Supabase box -->
+  <rect x="62" y="268" width="820" height="165" rx="10" fill="#020f07" stroke="#22c55e" stroke-width="2"/>
+  <text x="472" y="288" text-anchor="middle" font-size="13" font-weight="bold" fill="#4ade80">⚡  Supabase</text>
 
-  <!-- Section badge -->
-  <rect x="18" y="272" width="62" height="18" rx="4" fill="#021a0e"/>
-  <text x="49" y="285" text-anchor="middle" font-size="9" fill="#4ade80">Backend</text>
+  <!-- Sub Auth -->
+  <rect x="76"  y="298" width="210" height="122" rx="7" fill="#031a0c" stroke="#16a34a" stroke-width="1"/>
+  <text x="181" y="318" text-anchor="middle" font-size="11" font-weight="bold" fill="#4ade80">🔐  Auth</text>
+  <line x1="86"  y1="324" x2="276" y2="324" stroke="#16a34a" stroke-width="0.5" opacity="0.6"/>
+  <text x="181" y="342" text-anchor="middle" font-size="10" fill="#86efac">Utilisateurs · Sessions</text>
+  <text x="181" y="357" text-anchor="middle" font-size="10" fill="#86efac">Rôles (Admin / Membre…)</text>
+  <text x="181" y="372" text-anchor="middle" font-size="10" fill="#86efac">Invitations · Reset mdp</text>
+  <text x="181" y="412" text-anchor="middle" font-size="9"  fill="#16a34a" font-style="italic">JWT · RLS · email check</text>
 
-  <!-- Arrows clients → Supabase -->
-  <path d="M 547 248 Q 547 265 350 278" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#av)"/>
-  <text x="440" y="260" text-anchor="middle" font-size="8" fill="#4ade80">Auth + Données</text>
+  <!-- Sub PostgreSQL -->
+  <rect x="302" y="298" width="210" height="122" rx="7" fill="#031a0c" stroke="#16a34a" stroke-width="1"/>
+  <text x="407" y="318" text-anchor="middle" font-size="11" font-weight="bold" fill="#4ade80">🗄  PostgreSQL</text>
+  <line x1="312" y1="324" x2="502" y2="324" stroke="#16a34a" stroke-width="0.5" opacity="0.6"/>
+  <text x="407" y="342" text-anchor="middle" font-size="10" fill="#86efac">Inventaire · Machines</text>
+  <text x="407" y="357" text-anchor="middle" font-size="10" fill="#86efac">Prêts · Réservations</text>
+  <text x="407" y="372" text-anchor="middle" font-size="10" fill="#86efac">Maintenance · Équipe</text>
+  <text x="407" y="412" text-anchor="middle" font-size="9"  fill="#16a34a" font-style="italic">RLS activé sur toutes les tables</text>
 
-  <!-- [SUPABASE big box] x=90 y=282 w=690 h=158 -->
-  <rect x="90" y="282" width="690" height="158" rx="10" fill="#020f07" stroke="#22c55e" stroke-width="2"/>
-  <text x="435" y="302" text-anchor="middle" font-size="13" font-weight="bold" fill="#4ade80">⚡  Supabase</text>
+  <!-- Sub Edge Functions -->
+  <rect x="528" y="298" width="340" height="122" rx="7" fill="#031a0c" stroke="#16a34a" stroke-width="1"/>
+  <text x="698" y="318" text-anchor="middle" font-size="11" font-weight="bold" fill="#4ade80">λ  Edge Functions (Deno)</text>
+  <line x1="538" y1="324" x2="858" y2="324" stroke="#16a34a" stroke-width="0.5" opacity="0.6"/>
+  <text x="698" y="342" text-anchor="middle" font-size="10" fill="#86efac">invite-user — delete + re-invite</text>
+  <text x="698" y="357" text-anchor="middle" font-size="10" fill="#86efac">Renvoi invitation · Mot de passe oublié</text>
+  <text x="698" y="372" text-anchor="middle" font-size="10" fill="#86efac">Vérification email avant envoi</text>
+  <text x="698" y="412" text-anchor="middle" font-size="9"  fill="#16a34a" font-style="italic">Service Role Key · contourne SMTP</text>
 
-  <!-- Sub Auth x=103 y=310 w=195 h=116 -->
-  <rect x="103" y="310" width="195" height="116" rx="7" fill="#031a0c" stroke="#16a34a" stroke-width="1"/>
-  <text x="200" y="330" text-anchor="middle" font-size="11" font-weight="bold" fill="#4ade80">🔐  Auth</text>
-  <line x1="113" y1="336" x2="288" y2="336" stroke="#16a34a" stroke-width="0.5" opacity="0.6"/>
-  <text x="200" y="353" text-anchor="middle" font-size="10" fill="#86efac">Utilisateurs · Sessions</text>
-  <text x="200" y="368" text-anchor="middle" font-size="10" fill="#86efac">Rôles (Admin / Membre…)</text>
-  <text x="200" y="383" text-anchor="middle" font-size="10" fill="#86efac">Invitations email</text>
-  <text x="200" y="420" text-anchor="middle" font-size="9" fill="#16a34a" font-style="italic">JWT · RLS</text>
+  <!-- ════════════════════════════════════════════════════════ -->
+  <!--  ZONE 4 — Services externes                             -->
+  <!-- ════════════════════════════════════════════════════════ -->
 
-  <!-- Sub PostgreSQL x=310 y=310 w=195 h=116 -->
-  <rect x="310" y="310" width="195" height="116" rx="7" fill="#031a0c" stroke="#16a34a" stroke-width="1"/>
-  <text x="407" y="330" text-anchor="middle" font-size="11" font-weight="bold" fill="#4ade80">🗄  PostgreSQL</text>
-  <line x1="320" y1="336" x2="495" y2="336" stroke="#16a34a" stroke-width="0.5" opacity="0.6"/>
-  <text x="407" y="353" text-anchor="middle" font-size="10" fill="#86efac">Inventaire · Machines</text>
-  <text x="407" y="368" text-anchor="middle" font-size="10" fill="#86efac">Prêts · Réservations</text>
-  <text x="407" y="383" text-anchor="middle" font-size="10" fill="#86efac">Maintenance · Équipe</text>
-  <text x="407" y="420" text-anchor="middle" font-size="9" fill="#16a34a" font-style="italic">RLS activé</text>
+  <!-- [EmailJS] x=20 y=468 -->
+  <rect x="20"  y="468" width="200" height="130" rx="9" fill="#1a0800" stroke="#ea580c" stroke-width="1.8"/>
+  <text x="120" y="496" text-anchor="middle" font-size="22">📧</text>
+  <text x="120" y="520" text-anchor="middle" font-size="12" font-weight="bold" fill="#fb923c">EmailJS</text>
+  <line x1="32" y1="527" x2="208" y2="527" stroke="#ea580c" stroke-width="0.5" opacity="0.5"/>
+  <text x="120" y="543" text-anchor="middle" font-size="10" fill="#fdba74">Stock faible · Maintenance</text>
+  <text x="120" y="558" text-anchor="middle" font-size="10" fill="#fdba74">Prêts · Réservations · Rappels</text>
+  <text x="120" y="573" text-anchor="middle" font-size="10" fill="#fdba74">Alertes admin (mouvements)</text>
+  <text x="120" y="591" text-anchor="middle" font-size="9"  fill="#c2410c">Gmail SMTP · fablabsii.lgb@gmail.com</text>
 
-  <!-- Sub Edge Functions x=517 y=310 w=250 h=116 -->
-  <rect x="517" y="310" width="250" height="116" rx="7" fill="#031a0c" stroke="#16a34a" stroke-width="1"/>
-  <text x="642" y="330" text-anchor="middle" font-size="11" font-weight="bold" fill="#4ade80">λ  Edge Functions</text>
-  <line x1="527" y1="336" x2="757" y2="336" stroke="#16a34a" stroke-width="0.5" opacity="0.6"/>
-  <text x="642" y="353" text-anchor="middle" font-size="10" fill="#86efac">invite-user</text>
-  <text x="642" y="368" text-anchor="middle" font-size="10" fill="#86efac">delete + re-invite</text>
-  <text x="642" y="383" text-anchor="middle" font-size="10" fill="#86efac">Mot de passe oublié</text>
-  <text x="642" y="420" text-anchor="middle" font-size="9" fill="#16a34a" font-style="italic">Deno · Service Role Key</text>
+  <!-- [Resend] x=430 y=468 -->
+  <rect x="430" y="468" width="200" height="130" rx="9" fill="#0a0a0a" stroke="#94a3b8" stroke-width="1.8"/>
+  <text x="530" y="496" text-anchor="middle" font-size="22">✉️</text>
+  <text x="530" y="520" text-anchor="middle" font-size="12" font-weight="bold" fill="#e2e8f0">Resend</text>
+  <line x1="442" y1="527" x2="618" y2="527" stroke="#94a3b8" stroke-width="0.5" opacity="0.5"/>
+  <text x="530" y="543" text-anchor="middle" font-size="10" fill="#cbd5e1">Emails d'invitation</text>
+  <text x="530" y="558" text-anchor="middle" font-size="10" fill="#cbd5e1">Nouveau membre · Renvoi</text>
+  <text x="530" y="573" text-anchor="middle" font-size="10" fill="#cbd5e1">Réinitialisation mot de passe</text>
+  <text x="530" y="591" text-anchor="middle" font-size="9"  fill="#64748b">Appelé par Supabase Edge Functions</text>
 
-  <!-- ══════════════════════════════════════════ -->
-  <!-- ROW 4 — Services externes                  -->
-  <!-- ══════════════════════════════════════════ -->
+  <!-- [Groq Cloud] x=875 y=468 -->
+  <rect x="875" y="468" width="200" height="130" rx="9" fill="#1a0505" stroke="#ef4444" stroke-width="1.8"/>
+  <text x="975" y="496" text-anchor="middle" font-size="22">🧠</text>
+  <text x="975" y="520" text-anchor="middle" font-size="12" font-weight="bold" fill="#f87171">Groq Cloud</text>
+  <line x1="887" y1="527" x2="1063" y2="527" stroke="#ef4444" stroke-width="0.5" opacity="0.5"/>
+  <text x="975" y="543" text-anchor="middle" font-size="10" fill="#fca5a5">Llama 3.3 70B Versatile</text>
+  <text x="975" y="558" text-anchor="middle" font-size="10" fill="#fca5a5">FabAssistant — chatbot interne</text>
+  <text x="975" y="573" text-anchor="middle" font-size="10" fill="#fca5a5">Localisation matériel · conseils</text>
+  <text x="975" y="591" text-anchor="middle" font-size="9"  fill="#dc2626">Free tier · 14 400 req/jour</text>
 
-  <!-- Section badge -->
-  <rect x="18" y="465" width="90" height="18" rx="4" fill="#21262d"/>
-  <text x="63" y="478" text-anchor="middle" font-size="9" fill="#8b949e">Services externes</text>
+  <!-- ════════════════════════════════════════════════════════ -->
+  <!--  ARROWS — App vers services (contournent Supabase)      -->
+  <!-- ════════════════════════════════════════════════════════ -->
 
-  <!-- [EmailJS] x=25 y=490 w=185 h=125 -->
-  <rect x="25" y="490" width="185" height="125" rx="8" fill="#1a0800" stroke="#ea580c" stroke-width="1.5"/>
-  <text x="117" y="518" text-anchor="middle" font-size="20">📧</text>
-  <text x="117" y="542" text-anchor="middle" font-size="12" font-weight="bold" fill="#fb923c">EmailJS</text>
-  <line x1="35" y1="549" x2="200" y2="549" stroke="#ea580c" stroke-width="0.5" opacity="0.5"/>
-  <text x="117" y="564" text-anchor="middle" font-size="10" fill="#fdba74">Stock faible · Maintenance</text>
-  <text x="117" y="578" text-anchor="middle" font-size="10" fill="#fdba74">Prêts · Réservations</text>
-  <text x="117" y="592" text-anchor="middle" font-size="10" fill="#fdba74">Rappels J-1</text>
-  <text x="117" y="608" text-anchor="middle" font-size="9" fill="#c2410c">Gmail SMTP · fablabsii.lgb</text>
+  <!-- App → EmailJS  (passe à gauche de Supabase, x=14) -->
+  <path d="M 618 243 L 14 243 L 14 533" fill="none"
+        stroke="#fb923c" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#ao)"/>
+  <text x="14" y="390" font-size="8" fill="#fb923c" writing-mode="tb">notifications JS</text>
 
-  <!-- [Resend] x=390 y=490 w=185 h=125 -->
-  <rect x="390" y="490" width="185" height="125" rx="8" fill="#0a0a0a" stroke="#94a3b8" stroke-width="1.5"/>
-  <text x="482" y="518" text-anchor="middle" font-size="20">✉️</text>
-  <text x="482" y="542" text-anchor="middle" font-size="12" font-weight="bold" fill="#e2e8f0">Resend</text>
-  <line x1="400" y1="549" x2="565" y2="549" stroke="#94a3b8" stroke-width="0.5" opacity="0.5"/>
-  <text x="482" y="564" text-anchor="middle" font-size="10" fill="#cbd5e1">Emails d'invitation</text>
-  <text x="482" y="578" text-anchor="middle" font-size="10" fill="#cbd5e1">Nouveau membre</text>
-  <text x="482" y="592" text-anchor="middle" font-size="10" fill="#cbd5e1">Renvoi · Reset mdp</text>
-  <text x="482" y="608" text-anchor="middle" font-size="9" fill="#64748b">via Supabase Auth</text>
+  <!-- App → Groq     (passe à droite de Supabase, x=1086) -->
+  <path d="M 1045 243 L 1086 243 L 1086 533" fill="none"
+        stroke="#f87171" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#ar)"/>
+  <text x="1086" y="390" font-size="8" fill="#f87171" writing-mode="tb">requêtes IA (JS)</text>
 
-  <!-- [Groq Cloud] x=755 y=490 w=185 h=125 -->
-  <rect x="755" y="490" width="185" height="125" rx="8" fill="#1a0505" stroke="#ef4444" stroke-width="1.5"/>
-  <text x="847" y="518" text-anchor="middle" font-size="20">🧠</text>
-  <text x="847" y="542" text-anchor="middle" font-size="12" font-weight="bold" fill="#f87171">Groq Cloud</text>
-  <line x1="765" y1="549" x2="930" y2="549" stroke="#ef4444" stroke-width="0.5" opacity="0.5"/>
-  <text x="847" y="564" text-anchor="middle" font-size="10" fill="#fca5a5">Llama 3.3 70B</text>
-  <text x="847" y="578" text-anchor="middle" font-size="10" fill="#fca5a5">FabAssistant</text>
-  <text x="847" y="592" text-anchor="middle" font-size="10" fill="#fca5a5">Localisation matériel</text>
-  <text x="847" y="608" text-anchor="middle" font-size="9" fill="#dc2626">Free tier · 14 400 req/jour</text>
+  <!-- Supabase Edge Fn → Resend (vers le bas) -->
+  <path d="M 698 433 Q 698 452 530 468" fill="none"
+        stroke="#94a3b8" stroke-width="1.5" marker-end="url(#as)"/>
+  <text x="645" y="454" text-anchor="middle" font-size="8" fill="#94a3b8">invitations email</text>
 
-  <!-- ══════════════════════════════════════════ -->
-  <!-- ARROWS — Services                          -->
-  <!-- ══════════════════════════════════════════ -->
-
-  <!-- App → EmailJS (left curve) -->
-  <path d="M 200 440 Q 117 465 117 490" fill="none" stroke="#fb923c" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#ao)"/>
-  <text x="85" y="468" text-anchor="middle" font-size="8" fill="#fb923c">notifications</text>
-
-  <!-- App → Groq (right curve) -->
-  <path d="M 720 440 Q 847 465 847 490" fill="none" stroke="#f87171" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#ar)"/>
-  <text x="830" y="468" text-anchor="start" font-size="8" fill="#f87171">requêtes IA</text>
-
-  <!-- Supabase Edge Fn → Resend -->
-  <path d="M 642 440 Q 642 468 482 490" fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#as)"/>
-  <text x="590" y="474" text-anchor="middle" font-size="8" fill="#94a3b8">invitations email</text>
-
-  <!-- ══════════════════════════════════════════ -->
-  <!-- EMAIL DELIVERY (bottom)                    -->
-  <!-- ══════════════════════════════════════════ -->
+  <!-- ════════════════════════════════════════════════════════ -->
+  <!--  Livraison email — boîtes mail utilisateur              -->
+  <!-- ════════════════════════════════════════════════════════ -->
 
   <!-- EmailJS → inbox -->
-  <line x1="117" y1="615" x2="117" y2="650" stroke="#fb923c" stroke-width="1.2" stroke-dasharray="3,2" marker-end="url(#ao)"/>
+  <line x1="120" y1="598" x2="120" y2="638" stroke="#fb923c" stroke-width="1.2" stroke-dasharray="3,2" marker-end="url(#ao)"/>
   <!-- Resend → inbox -->
-  <line x1="482" y1="615" x2="482" y2="650" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3,2" marker-end="url(#as)"/>
+  <line x1="530" y1="598" x2="530" y2="638" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3,2" marker-end="url(#as)"/>
 
-  <!-- Inbox icons -->
-  <text x="117" y="674" text-anchor="middle" font-size="22">📬</text>
-  <text x="482" y="674" text-anchor="middle" font-size="22">📬</text>
-  <text x="117" y="692" text-anchor="middle" font-size="9" fill="#6e7681">Boîte mail utilisateur</text>
-  <text x="482" y="692" text-anchor="middle" font-size="9" fill="#6e7681">Boîte mail utilisateur</text>
+  <text x="120" y="660" text-anchor="middle" font-size="24">📬</text>
+  <text x="530" y="660" text-anchor="middle" font-size="24">📬</text>
+  <text x="120" y="678" text-anchor="middle" font-size="9" fill="#6e7681">Boîte mail</text>
+  <text x="120" y="689" text-anchor="middle" font-size="9" fill="#6e7681">(notifications)</text>
+  <text x="530" y="678" text-anchor="middle" font-size="9" fill="#6e7681">Boîte mail</text>
+  <text x="530" y="689" text-anchor="middle" font-size="9" fill="#6e7681">(invitations)</text>
 
-  <!-- ══════════════════════════════════════════ -->
-  <!-- LEGEND (bottom right)                      -->
-  <!-- ══════════════════════════════════════════ -->
-  <rect x="620" y="630" width="330" height="75" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-  <text x="785" y="648" text-anchor="middle" font-size="10" font-weight="bold" fill="#8b949e">Légende</text>
-  <line x1="635" y1="660" x2="670" y2="660" stroke="#8b949e" stroke-width="1.5"/>
-  <text x="720" y="664" text-anchor="middle" font-size="9" fill="#8b949e">Flux de données / déploiement</text>
-  <line x1="635" y1="678" x2="670" y2="678" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4,3"/>
-  <text x="720" y="682" text-anchor="middle" font-size="9" fill="#8b949e">Appel API externe (navigateur)</text>
-  <line x1="780" y1="660" x2="815" y2="660" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="5,3"/>
-  <text x="890" y="664" text-anchor="middle" font-size="9" fill="#f59e0b">Déploiement manuel</text>
-  <line x1="780" y1="678" x2="815" y2="678" stroke="#22c55e" stroke-width="1.5" stroke-dasharray="5,3"/>
-  <text x="890" y="682" text-anchor="middle" font-size="9" fill="#22c55e">Auth + lecture/écriture</text>
+  <!-- ════════════════════════════════════════════════════════ -->
+  <!--  Légende                                                 -->
+  <!-- ════════════════════════════════════════════════════════ -->
+  <rect x="680" y="632" width="390" height="82" rx="7" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="875" y="650" text-anchor="middle" font-size="10" font-weight="bold" fill="#8b949e">Légende</text>
+
+  <line x1="696" y1="663" x2="730" y2="663" stroke="#8b949e" stroke-width="1.5"/>
+  <text x="800" y="667" text-anchor="middle" font-size="9" fill="#8b949e">Flux de données / déploiement</text>
+  <line x1="696" y1="681" x2="730" y2="681" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <text x="800" y="685" text-anchor="middle" font-size="9" fill="#8b949e">Appel API (code navigateur)</text>
+
+  <line x1="870" y1="663" x2="904" y2="663" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="5,3"/>
+  <text x="982" y="667" text-anchor="middle" font-size="9" fill="#f59e0b">Déploiement manuel Firebase</text>
+  <line x1="870" y1="681" x2="904" y2="681" stroke="#22c55e" stroke-width="1.5" stroke-dasharray="5,3"/>
+  <text x="982" y="685" text-anchor="middle" font-size="9" fill="#22c55e">Auth + lecture / écriture DB</text>
 
 </svg>
