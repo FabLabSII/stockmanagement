@@ -103,7 +103,8 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
     fill="white" opacity="0.92">SII</text>
 </svg>`;
 
-const publicDir = path.resolve(__dirname, '../public');
+const root = path.resolve(__dirname, '..');
+const publicDir = path.resolve(root, 'public');
 fs.mkdirSync(publicDir, { recursive: true });
 fs.writeFileSync(path.join(publicDir, 'logo.svg'), svg);
 console.log('SVG logo written to public/logo.svg');
@@ -111,12 +112,33 @@ console.log('SVG logo written to public/logo.svg');
 // Convert SVG → PNG using @resvg/resvg-js
 const { Resvg } = await import('@resvg/resvg-js');
 
-for (const size of [180, 192, 512]) {
-  const resvg = new Resvg(svg, {
-    fitTo: { mode: 'width', value: size },
-  });
-  const png = resvg.render().asPng();
-  const name = size === 180 ? 'apple-touch-icon.png' : `icon-${size}.png`;
-  fs.writeFileSync(path.join(publicDir, name), png);
-  console.log(`Generated ${name} (${size}x${size})`);
+function render(size) {
+  return new Resvg(svg, { fitTo: { mode: 'width', value: size } }).render().asPng();
+}
+
+// ── PWA icons ────────────────────────────────────────────────────────────────
+for (const [size, name] of [[180, 'apple-touch-icon.png'], [192, 'icon-192.png'], [512, 'icon-512.png']]) {
+  fs.writeFileSync(path.join(publicDir, name), render(size));
+  console.log(`PWA: ${name} (${size}x${size})`);
+}
+
+// ── Android mipmap icons ─────────────────────────────────────────────────────
+const androidRes = path.resolve(root, 'android/app/src/main/res');
+if (fs.existsSync(androidRes)) {
+  const densities = [
+    ['mipmap-mdpi',    48],
+    ['mipmap-hdpi',    72],
+    ['mipmap-xhdpi',   96],
+    ['mipmap-xxhdpi',  144],
+    ['mipmap-xxxhdpi', 192],
+  ];
+  for (const [folder, size] of densities) {
+    const dest = path.join(androidRes, folder, 'ic_launcher.png');
+    fs.writeFileSync(dest, render(size));
+    const destRound = path.join(androidRes, folder, 'ic_launcher_round.png');
+    fs.writeFileSync(destRound, render(size));
+    console.log(`Android: ${folder}/ic_launcher.png (${size}x${size})`);
+  }
+} else {
+  console.log('Android platform not found, skipping Android icons.');
 }

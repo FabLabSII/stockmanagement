@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FabStock SII</string>
+    <string name="title_activity_main">FabStock SII</string>
+    <string name="package_name">com.sii.fabstock</string>
+    <string name="custom_url_scheme">com.sii.fabstock</string>
+</resources>
