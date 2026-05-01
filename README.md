@@ -1,6 +1,6 @@
 # FabStock Manager — SII FabLab
 
-Application de gestion de stock et de parc machines pour le FabLab SII, développée avec React, Tailwind CSS, Supabase et Google Gemini AI.
+Application de gestion de stock et de parc machines pour le FabLab SII, développée avec React, Tailwind CSS, Supabase et Groq AI.
 
 ## Fonctionnalités
 
@@ -12,7 +12,7 @@ Application de gestion de stock et de parc machines pour le FabLab SII, dévelop
 - **Bon de Commande** : Liste auto des articles à réapprovisionner, export CSV/PDF.
 - **Équipe** : Gestion des accès (Admin / Membre / Stagiaire / Élève), invitations par email Supabase.
 - **Notifications email** : Alertes automatiques (stock faible, maintenance, prêts, réservations) via EmailJS.
-- **Assistant IA** : Chatbot intégré (Google Gemini) pour localiser du matériel ou suggérer des projets.
+- **Assistant IA** : Chatbot intégré (Groq — Llama 3.3) pour localiser du matériel ou suggérer des projets.
 
 ## Stack technique
 
@@ -22,7 +22,7 @@ Application de gestion de stock et de parc machines pour le FabLab SII, dévelop
 | Backend / Auth | Supabase (PostgreSQL, Auth, Edge Functions) |
 | Email invitations | Supabase Auth + Edge Functions (`invite-user`) |
 | Notifications email | EmailJS (`@emailjs/browser`) |
-| IA | Google Gemini API |
+| IA | Groq API (Llama 3.3 70B) — free tier, sans facturation |
 | Build | Vite + TypeScript |
 | Hébergement principal | Firebase Hosting (`fablabsii.web.app`) |
 | Hébergement secondaire | GitHub Pages (`fablabsii.github.io/stockmanagement/`) |
@@ -96,7 +96,7 @@ VITE_SUPABASE_KEY=votre_anon_key
 VITE_EMAILJS_SERVICE_ID=service_xxxxxx
 VITE_EMAILJS_TEMPLATE_ID=template_xxxxxx
 VITE_EMAILJS_PUBLIC_KEY=votre_public_key
-GEMINI_API_KEY=votre_api_key_gemini
+GROQ_API_KEY=votre_api_key_groq
 ```
 
 Les mêmes variables doivent être déclarées dans **GitHub → Settings → Secrets and variables → Actions** pour que GitHub Pages fonctionne.
@@ -145,7 +145,7 @@ stockmanagement/
 │   └── useDataProvider.ts    # Client Supabase, chargement données, settings
 ├── services/
 │   ├── notificationService.ts  # Notifications EmailJS (stock, maintenance, prêts, réservations)
-│   ├── geminiService.ts
+│   ├── geminiService.ts        # Assistant IA — Groq (Llama 3.3 70B)
 │   └── mockData.ts
 ├── supabase/
 │   └── functions/
@@ -209,3 +209,6 @@ Normal si on compile les Edge Functions. Vérifier que `supabase/functions` est 
 
 ### Notifications EmailJS ne partent pas
 Vérifier que `VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID` et `VITE_EMAILJS_PUBLIC_KEY` sont définis dans `.env` (Firebase) et dans les secrets GitHub Actions (GitHub Pages).
+
+### Assistant IA ne répond pas
+Vérifier que `GROQ_API_KEY` est défini dans `.env` (Firebase) et dans les secrets GitHub Actions (GitHub Pages). La clé est obtenue sur [console.groq.com](https://console.groq.com) — free tier : 30 requêtes/min, 14 400/jour.

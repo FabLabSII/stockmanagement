@@ -1,6 +1,6 @@
 # Analyse FabStock SII — Conformité pour un FabLab de Lycée
 
-> Dernière mise à jour : 2026-04-30
+> Dernière mise à jour : 2026-05-01
 
 ---
 
@@ -35,7 +35,7 @@
 - Gestion d'équipe avec rôles (Admin / Membre / Stagiaire / **Élève**)
 - Authentification sécurisée (Supabase Auth)
 - Localisations adaptées au lycée : *Fablab Tle, Fablab 1ère, Fablab SI, Réserve*
-- Assistant IA intégré (Google Gemini)
+- Assistant IA intégré (Groq — Llama 3.3 70B, free tier sans facturation)
 - Dashboard enrichi avec 7 indicateurs cliquables + 3 graphiques interactifs (navigation directe vers chaque vue)
 - **Module Prêts & Emprunts** — articles/matériaux, suivi complet avec alertes de retard
 - **Module Réservations Machines** — créneaux équipements, avec détection de conflits
