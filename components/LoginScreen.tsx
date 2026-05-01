@@ -35,7 +35,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings, sup
       const hashError = hashParams.get('error_code') || hashParams.get('error');
       if (hashError) {
         if (hashError === 'otp_expired') {
-          setError("Ce lien d'invitation a expiré. Demandez à l'administrateur de renvoyer une invitation.");
+          setError("Ce lien d'invitation a expiré.");
         } else {
           setError(`Lien invalide : ${hashParams.get('error_description') || hashError}`);
         }
@@ -89,8 +89,21 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings, sup
       const normalizedEmail = email.toLowerCase().trim();
 
       if (authMode === 'reset') {
+        // Vérifier que l'email existe dans la table team_members avant d'envoyer
+        const { data: found, error: lookupError } = await supabase
+          .from('team_members')
+          .select('id')
+          .eq('email', normalizedEmail)
+          .maybeSingle();
+
+        // Si la requête réussit mais l'email est inconnu → message neutre sans envoi
+        if (!lookupError && !found) {
+          setSuccessMsg("Si un compte est associé à cet email, un lien vous a été envoyé.");
+          setIsLoading(false);
+          return;
+        }
+
         const redirectTo = window.location.origin + window.location.pathname.replace(/\/+$/, '');
-        // Passe par l'Edge Function pour contourner le SMTP (même chemin que le resend admin)
         const res = await fetch(`${settings.supabaseUrl}/functions/v1/invite-user`, {
           method: 'POST',
           headers: {
@@ -103,7 +116,6 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings, sup
         const data = await res.json();
         if (!res.ok) throw new Error(data?.error || "Erreur lors de la récupération.");
         if (data.action_link) {
-          // SMTP indisponible : afficher le lien directement pour que l'utilisateur puisse cliquer
           setRecoveryLink(data.action_link);
           setSuccessMsg("Cliquez sur le bouton ci-dessous pour accéder à la réinitialisation :");
         } else {

@@ -182,10 +182,13 @@ Tous les cas (confirmé ou non) → suppression du compte Auth + réinvitation �
 
 ### Mot de passe oublié
 ```
-Login → "Mot de passe oublié ?" → email → Edge Function invite-user
-  └─ deleteUser() + inviteUserByEmail() → email d'invitation envoyé
-       └─ Clic → formulaire "Choisir un mot de passe"
-            └─ updateUser({ password }) → connecté ✓
+Login → "Mot de passe oublié ?" → email saisi
+  └─ Vérification dans team_members (anon key)
+       ├─ Email inconnu → message neutre affiché, aucun mail envoyé
+       └─ Email connu → Edge Function invite-user
+            └─ deleteUser() + inviteUserByEmail() → email d'invitation envoyé
+                 └─ Clic → formulaire "Choisir un mot de passe"
+                      └─ updateUser({ password }) → connecté ✓
 ```
 
 > Le SMTP Gmail est court-circuité pour tous les flux. L'Edge Function utilise `inviteUserByEmail`
