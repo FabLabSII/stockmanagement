@@ -83,42 +83,72 @@ Transforme le site web en application installable depuis le navigateur, sans app
 
 ---
 
-## Option B — Capacitor
+## Option B — Capacitor ✅ Implémentée (Android)
 
-Enveloppe l'app web existante dans un shell natif iOS/Android. Publiable sur les stores.
+Enveloppe l'app web existante dans un shell natif Android. iOS nécessite un Mac avec Xcode.
 
-### Comment faire
+### Ce qui a été fait
 
-1. Installer Capacitor
-   ```bash
-   npm install @capacitor/core @capacitor/cli
-   npm install @capacitor/android @capacitor/ios
-   npx cap init "FabStock SII" com.sii.fabstock
-   ```
+- `@capacitor/core`, `@capacitor/cli`, `@capacitor/android` installés
+- `capacitor.config.ts` : appId `com.sii.fabstock`, webDir `dist`, scheme HTTPS
+- Projet Android généré dans `android/`
+- Icônes FabStock SII aux 5 densités Android (48 → 192px) via `npm run gen:icons`
+- APK nommé `FabStock-SII-v{versionName}.apk`
 
-2. Builder l'app web
-   ```bash
-   npm run build
-   ```
+### Workflow quotidien
 
-3. Ajouter les plateformes
-   ```bash
-   npx cap add android
-   npx cap add ios        # Mac + Xcode requis
-   ```
+Après chaque modification de l'app web :
+```bash
+npm run cap:sync   # build web + sync dans Android
+```
 
-4. Synchroniser et ouvrir dans l'IDE natif
-   ```bash
-   npx cap sync
-   npx cap open android   # Ouvre Android Studio
-   npx cap open ios       # Ouvre Xcode (Mac uniquement)
-   ```
+### Builder l'APK
 
-5. Compiler et publier via Android Studio / Xcode
+```bash
+cd android
+ANDROID_SDK_ROOT=/home/feiz/Android/Sdk \
+JAVA_HOME=/snap/android-studio/209/jbr \
+./gradlew assembleDebug
+```
 
-### Prérequis
-- Android : Android Studio installé, SDK Android
-- iOS : Mac + Xcode + compte Apple Developer (99 $/an)
+APK produit : `android/app/build/outputs/apk/debug/FabStock-SII-v1.0.apk`
+
+### Depuis Android Studio
+
+```bash
+CAPACITOR_ANDROID_STUDIO_PATH=/snap/android-studio/209/bin/studio.sh npm run cap:android
+```
+
+> **File → Project Structure → Gradle JDK** → pointer vers `/snap/android-studio/209/jbr`
+> puis **Build → Build APK(s)**
+
+### Installer sur téléphone
+
+1. Copier l'APK sur le téléphone (USB, Drive, email)
+2. **Paramètres → Sécurité → Sources inconnues** → autoriser
+3. Ouvrir le fichier `.apk` → Installer
+
+### Bump de version
+
+Dans `android/app/build.gradle` :
+```groovy
+versionCode 2        // entier, incrémental
+versionName "1.1"    // affiché dans l'app et dans le nom du fichier APK
+```
+
+### iOS (non fait — nécessite Mac)
+
+```bash
+npm install @capacitor/ios
+npx cap add ios
+npx cap open ios   # Ouvre Xcode
+```
+Requiert : Mac + Xcode + compte Apple Developer (99 $/an)
+
+### Prérequis installés
+- Android Studio : `/snap/android-studio/`
+- Android SDK : `/home/feiz/Android/Sdk`
+- JDK : `/snap/android-studio/209/jbr` (embarqué dans Android Studio)
 
 ---
 
