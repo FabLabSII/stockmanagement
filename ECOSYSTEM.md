@@ -1,0 +1,369 @@
+# Environnement technique FabStock SII
+
+> Document de référence — généré le 2026-05-01
+
+---
+
+## 1. Présentation du projet
+
+**FabStock SII** est une application web de gestion de stock et de parc machines pour le FabLab
+de la filière Sciences Industrielles de l'Ingénieur (SII) d'un lycée. Elle couvre :
+
+- L'inventaire des consommables (PLA, électronique, visserie…) avec historique des mouvements
+- Le parc machines (état, photos, fiches techniques)
+- Les tickets de maintenance (préventive, corrective, amélioration)
+- Les prêts et emprunts d'articles avec alertes de retard et rappel J-1
+- Les réservations de machines avec détection de conflits et vue calendrier mensuel
+- Les bons de commande (réapprovisionnement automatique, export CSV/PDF)
+- La gestion d'équipe avec rôles différenciés (Admin / Membre / Stagiaire / Élève)
+- Un assistant IA intégré pour localiser du matériel ou obtenir des conseils techniques
+- Des QR codes par article (génération + scan caméra)
+- Des notifications email automatiques par événement
+
+L'application est **responsive** et disponible en trois formes : site web, PWA installable, APK Android.
+
+---
+
+## 2. Stack technique
+
+| Couche               | Technologie                                              |
+|----------------------|----------------------------------------------------------|
+| Frontend             | React 18, Tailwind CSS (CDN), Lucide Icons, Recharts     |
+| Build                | Vite + TypeScript                                        |
+| Backend / Auth       | Supabase (PostgreSQL, Auth, Edge Functions)              |
+| Emails invitations   | Supabase Auth + Resend (via Edge Functions)              |
+| Notifications email  | EmailJS (`@emailjs/browser`)                             |
+| Assistant IA         | Groq Cloud — Llama 3.3 70B Versatile                     |
+| Hébergement principal| Firebase Hosting                                         |
+| Hébergement secondaire| GitHub Pages                                            |
+| CI/CD                | GitHub Actions                                           |
+| Application mobile   | PWA (vite-plugin-pwa) + APK Android (Capacitor)          |
+
+---
+
+## 3. Hébergement
+
+### Firebase Hosting — site principal
+- **URL** : `https://fablabsii.web.app`
+- Déploiement **manuel** depuis le poste de développement :
+  ```bash
+  npm run build && firebase deploy --only hosting
+  ```
+- Projet Firebase : `fablabsii`
+- Fichier de configuration : `firebase.json`
+
+### GitHub Pages — site secondaire
+- **URL** : `https://fablabsii.github.io/stockmanagement/`
+- Déploiement **automatique** via GitHub Actions à chaque `git push origin main`
+- La variable `VITE_BASE_PATH=/stockmanagement/` est injectée par le workflow pour corriger les chemins Vite
+
+---
+
+## 4. CI/CD — GitHub Actions
+
+Fichier : `.github/workflows/static.yml`
+
+Déclencheur : `push` sur la branche `main` (ou déclenchement manuel).
+
+Étapes du pipeline :
+1. Checkout du code
+2. Installation Node 20 + cache npm
+3. `npm install`
+4. `npm run build` (avec injection des secrets comme variables d'environnement)
+5. Upload du répertoire `dist/` vers GitHub Pages
+
+Variables injectées dans le build (depuis les secrets GitHub Actions) :
+
+| Variable                  | Usage                        |
+|---------------------------|------------------------------|
+| `VITE_SUPABASE_URL`        | URL du projet Supabase        |
+| `VITE_SUPABASE_KEY`        | Clé anon Supabase             |
+| `VITE_EMAILJS_SERVICE_ID`  | Service EmailJS               |
+| `VITE_EMAILJS_TEMPLATE_ID` | Template EmailJS              |
+| `VITE_EMAILJS_PUBLIC_KEY`  | Clé publique EmailJS          |
+| `GROQ_API_KEY`             | Clé API Groq (assistant IA)   |
+
+> Les mêmes variables doivent être présentes dans le fichier `.env` local pour le déploiement Firebase manuel.
+
+---
+
+## 5. Backend — Supabase
+
+Projet Supabase : `zroptqfkhmjljomhoebk`
+Dashboard : `https://supabase.com/dashboard/project/zroptqfkhmjljomhoebk`
+
+### 5.1 Base de données PostgreSQL
+Tables principales : `inventory_items`, `machines`, `maintenance_tickets`, `loans`, `reservations`,
+`orders`, `team_members`, `app_settings`, `stock_movements`.
+
+Row Level Security (RLS) activé sur toutes les tables.
+Les utilisateurs non authentifiés ne peuvent lire aucune donnée (sauf `team_members` via
+la clé anon pour la vérification email au mot de passe oublié, selon la politique RLS en place).
+
+### 5.2 Auth
+- Authentification email + mot de passe
+- Gestion des rôles via la table `team_members` (Admin, Membre, Stagiaire, Élève)
+- Le SMTP Gmail est court-circuité : tous les emails d'auth passent par Supabase/Resend
+
+### 5.3 Edge Functions
+Déployées sur Deno runtime, accessibles depuis le client via l'URL Supabase.
+
+**`invite-user`**
+- Utilisée pour : invitation d'un nouveau membre, renvoi d'invitation, réinitialisation de mot de passe
+- Logique : `deleteUser()` (si existant) + `inviteUserByEmail()` → email envoyé via Resend
+- Clé requise : `SUPABASE_SERVICE_ROLE_KEY` (injectée automatiquement par Supabase)
+- Avantage : contourne entièrement le SMTP — aucune dépendance Gmail pour les invitations
+
+**`send-notification`**
+- Déclarée mais inactive (EmailJS conservé pour les notifications)
+
+Redéployer une function :
+```bash
+npx supabase@latest functions deploy invite-user --project-ref zroptqfkhmjljomhoebk
+```
+
+---
+
+## 6. Notifications email — EmailJS
+
+EmailJS gère toutes les **notifications automatiques** déclenchées par des événements métier.
+Il n'est pas utilisé pour les invitations (rôle exclusif de Supabase/Resend).
+
+**Compte connecté** : `fablabsii.lgb@gmail.com` (Gmail SMTP avec mot de passe d'application)
+**Service ID** : `service_mgc0sb9`
+**Template ID** : `template_fabstock_notify`
+**Public Key** : `VTJa45hwHqbpC-3Uc`
+**Dashboard** : `https://dashboard.emailjs.com`
+
+Événements couverts :
+
+| Événement                  | Destinataires                              |
+|----------------------------|--------------------------------------------|
+| Stock faible               | Admins (+ Membre acteur si non-Admin)      |
+| Stock reconstitué          | Admins (+ Membre acteur si non-Admin)      |
+| Ticket de maintenance créé | Admins                                     |
+| Prêt arrivant à échéance   | Admins + emprunteur                        |
+| Réservation créée          | Admins + réservant                         |
+| Rappel J-1 prêt            | Emprunteur                                 |
+
+> Lorsqu'un Membre effectue un mouvement de stock, les Admins reçoivent le même email
+> avec la mention "Réalisé par : [prénom nom]".
+
+**Note** : si EmailJS affiche une erreur 401 après changement de compte Gmail, utiliser
+"Reconnect" dans le dashboard EmailJS en étant préalablement connecté au bon compte Google
+dans le navigateur (OAuth). Alternativement, recréer le service en mode SMTP avec un mot de
+passe d'application Gmail.
+
+---
+
+## 7. Assistant IA — Groq Cloud
+
+**Fournisseur** : Groq (`https://console.groq.com`)
+**Modèle** : `llama-3.3-70b-versatile`
+**Fichier** : `services/geminiService.ts` (nom historique, contenu Groq)
+**Variable d'env** : `GROQ_API_KEY`
+
+Fonctionnalités :
+- **FabAssistant** : chatbot dans l'interface, accessible depuis le menu latéral
+- Répond aux questions sur l'inventaire (localisation, disponibilité, conseils)
+- **Analyse d'article** : en création d'article, description en langage naturel → JSON structuré
+  (nom, catégorie, emplacement, quantité, prix estimé)
+
+Limites du free tier :
+- 30 requêtes/minute
+- 14 400 requêtes/jour
+
+> Pas d'historique de conversation : chaque question est indépendante.
+> Chaque appel transmet l'intégralité de l'inventaire en contexte système.
+
+**Pourquoi Groq plutôt que Gemini** : le compte Google associé au projet présentait un quota
+free tier à 0 sur l'API Generative Language, empêchant tout appel même gratuit. Groq ne
+nécessite aucune activation de facturation.
+
+---
+
+## 8. Application mobile
+
+### 8.1 PWA (Progressive Web App)
+
+Installable depuis le navigateur sans app store.
+
+- Plugin : `vite-plugin-pwa` avec `registerType: 'autoUpdate'`
+- Manifest : nom `FabStock SII`, `standalone`, thème `#4f46e5`
+- Workbox : précache des assets, CacheFirst pour polices et CDN
+- Icônes générées depuis `public/logo.svg` via `@resvg/resvg-js` :
+  ```bash
+  npm run gen:icons
+  ```
+  Produit : `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` (PWA)
+  + icônes Android mipmap (48px → 192px) dans `android/app/src/main/res/`
+
+**Logo** : engrenage 10 dents (SII) + buse d'imprimante 3D + traces circuit imprimé + texte
+"SII", sur fond gradient indigo profond (`#1e1b4b → #4338ca`), coins arrondis (rx=96).
+
+Installation Android : Chrome → menu ⋮ → **Ajouter à l'écran d'accueil**
+Installation iOS : Safari → Partager → **Sur l'écran d'accueil**
+
+### 8.2 APK Android (Capacitor)
+
+Enveloppe l'app web dans un shell natif Android.
+
+**Configuration** (`capacitor.config.ts`) :
+```typescript
+appId: 'com.sii.fabstock'
+appName: 'FabStock SII'
+webDir: 'dist'
+server.url: 'https://fablabsii.web.app'   // charge toujours la dernière version Firebase
+server.androidScheme: 'https'
+android.backgroundColor: '#0a0c10'
+```
+
+> Grâce à `server.url`, l'APK ne contient pas de bundle JS local : il charge directement le
+> site Firebase à chaque ouverture. Une connexion internet est nécessaire, mais il n'est plus
+> jamais nécessaire de reconstruire l'APK pour une mise à jour web.
+
+**APK actuel** : `android/app/build/outputs/apk/debug/FabStock-SII-v1.0.apk`
+
+Commande de build :
+```bash
+npm run cap:sync   # build web + sync assets Android
+cd android
+ANDROID_SDK_ROOT=/home/feiz/Android/Sdk \
+JAVA_HOME=/snap/android-studio/209/jbr \
+./gradlew assembleDebug
+```
+
+Prérequis :
+- Android Studio : `/snap/android-studio/`
+- Android SDK : `/home/feiz/Android/Sdk`
+- JDK : `/snap/android-studio/209/jbr` (JDK intégré au snap Android Studio)
+
+Bump de version (`android/app/build.gradle`) :
+```groovy
+versionCode 2        // entier incrémental
+versionName "1.1"    // affiché dans le nom du fichier APK
+```
+
+---
+
+## 9. Variables d'environnement
+
+Fichier `.env` à la racine (jamais commité — listé dans `.gitignore`) :
+
+```env
+VITE_SUPABASE_URL=https://zroptqfkhmjljomhoebk.supabase.co
+VITE_SUPABASE_KEY=<anon key>
+VITE_EMAILJS_SERVICE_ID=service_mgc0sb9
+VITE_EMAILJS_TEMPLATE_ID=template_fabstock_notify
+VITE_EMAILJS_PUBLIC_KEY=VTJa45hwHqbpC-3Uc
+GROQ_API_KEY=<clé Groq>
+GEMINI_API_KEY=<clé Gemini — non utilisée>
+```
+
+Les variables `VITE_*` sont accessibles dans le code via `import.meta.env.VITE_*`.
+`GROQ_API_KEY` est exposée via le bloc `define` de `vite.config.ts` sous `process.env.GROQ_API_KEY`.
+
+---
+
+## 10. Flux d'authentification
+
+### Connexion normale
+Email + mot de passe → `supabase.auth.signInWithPassword`
+
+### Invitation d'un nouveau membre (Admin)
+```
+Admin → "Habiliter & Inviter" → Edge Function invite-user
+  └─ inviteUserByEmail → email Resend envoyé automatiquement
+       └─ Membre clique le lien → fablabsii.web.app#type=invite
+            └─ LoginScreen détecte le flag → formulaire "Choisir un mot de passe"
+                 └─ updateUser({ password }) → connecté ✓
+```
+
+### Renvoi d'invitation / Réinitialisation
+Tous les cas (compte confirmé ou non) :
+```
+Admin / Utilisateur → Edge Function invite-user
+  └─ deleteUser() + inviteUserByEmail() → email Resend envoyé
+       └─ Clic lien → formulaire "Choisir un mot de passe" → connecté ✓
+```
+
+### Mot de passe oublié (sécurisé)
+```
+Login → "Mot de passe oublié ?" → email saisi
+  └─ Vérification dans team_members (clé anon)
+       ├─ Email inconnu → message neutre, aucun mail envoyé
+       └─ Email connu → Edge Function invite-user → email Resend
+```
+
+---
+
+## 11. Sécurité
+
+- **RLS Supabase** : toutes les tables sont protégées, aucune lecture sans authentification
+- **Vérification email** avant envoi de reset : les adresses inconnues reçoivent un message
+  neutre sans déclencher d'email (protection anti-énumération)
+- **Secrets GitHub** : clés jamais dans le code source, injectées via GitHub Actions Secrets
+- **`.env` gitignore** : fichier de secrets local non versionné
+- **Tokens révocables** : les personal access tokens GitHub doivent être révoqués immédiatement
+  s'ils sont exposés accidentellement
+- **Clé anon Supabase** : clé publique (safe) — les accès sont contrôlés par les politiques RLS,
+  pas par la clé elle-même
+- **Groq API Key** : intégrée dans le bundle JS au build (visible côté client) — acceptable pour
+  un outil interne avec free tier
+
+---
+
+## 12. Problèmes connus et solutions
+
+| Problème | Cause | Solution |
+|----------|-------|----------|
+| EmailJS 401 | OAuth lié au mauvais compte Gmail | Reconnect dans dashboard EmailJS après connexion Google au bon compte |
+| PWA affiche ancienne version | Service worker en cache | Fermer complètement l'app ou vider le cache navigateur |
+| APK "package non valide" | APK depuis `intermediates/` (incomplet) | Utiliser `assembleDebug` → `outputs/apk/debug/` |
+| Gradle JAVA_COMPILER error | JRE seul, pas JDK | Pointer `JAVA_HOME` vers `/snap/android-studio/209/jbr` |
+| GitHub Actions échoue — Pages | GitHub Pages non activé ou dépôt privé | Activer Settings → Pages → GitHub Actions |
+| Gemini API quota 0 | Compte Google sans facturation / free tier verrouillé | Utiliser Groq (solution actuelle) |
+| `process.env.API_KEY` undefined | Nom de variable incorrect dans geminiService | Corrigé : `process.env.GROQ_API_KEY` |
+
+---
+
+## 13. Commandes de référence
+
+```bash
+# Développement local
+npm run dev
+
+# Build production
+npm run build
+
+# Déploiement Firebase (principal)
+firebase deploy --only hosting
+
+# Régénérer logo et icônes
+npm run gen:icons
+
+# Synchroniser l'app web vers Android
+npm run cap:sync
+
+# Ouvrir Android Studio
+CAPACITOR_ANDROID_STUDIO_PATH=/snap/android-studio/209/bin/studio.sh npm run cap:android
+
+# Builder l'APK Android
+cd android
+ANDROID_SDK_ROOT=/home/feiz/Android/Sdk JAVA_HOME=/snap/android-studio/209/jbr ./gradlew assembleDebug
+
+# Déployer une Edge Function Supabase
+npx supabase@latest functions deploy invite-user --project-ref zroptqfkhmjljomhoebk
+```
+
+---
+
+## 14. Fichiers de documentation du projet
+
+| Fichier              | Contenu                                                       |
+|----------------------|---------------------------------------------------------------|
+| `README.md`          | Guide complet : stack, déploiement, variables, flux auth      |
+| `MOBILE_APP.md`      | PWA, Capacitor Android, React Native — options et procédures  |
+| `ANALYSE_FABLAB.md`  | Conformité fonctionnelle pour un FabLab de lycée              |
+| `ARCHITECTURE.svg`   | Schéma visuel de l'écosystème technique (ouvrir dans Chrome)  |
+| `ECOSYSTEM.md`       | Ce document — référence détaillée de l'environnement          |
