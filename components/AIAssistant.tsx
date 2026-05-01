@@ -58,7 +58,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ inventory }) => {
         </div>
         <div>
             <h2 className="font-bold text-slate-800">FabAssistant</h2>
-            <p className="text-xs text-slate-500">Propulsé par Gemini 3 Flash</p>
+            <p className="text-xs text-slate-500">Propulsé par Groq — Llama 3.3</p>
         </div>
       </div>
 
