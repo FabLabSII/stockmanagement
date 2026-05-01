@@ -1,6 +1,6 @@
 # Application mobile FabStock SII
 
-> Dernière mise à jour : 2026-05-01 (logo SII FabLab + icônes PWA)
+> Dernière mise à jour : 2026-05-01 (logo SII FabLab + icônes PWA + APK pointe vers Firebase)
 
 ---
 
@@ -90,7 +90,7 @@ Enveloppe l'app web existante dans un shell natif Android. iOS nécessite un Mac
 ### Ce qui a été fait
 
 - `@capacitor/core`, `@capacitor/cli`, `@capacitor/android` installés
-- `capacitor.config.ts` : appId `com.sii.fabstock`, webDir `dist`, scheme HTTPS
+- `capacitor.config.ts` : appId `com.sii.fabstock`, webDir `dist`, scheme HTTPS, **server.url `https://fablabsii.web.app`** (l'APK charge toujours la dernière version Firebase — pas besoin de reconstruire pour chaque mise à jour web)
 - Projet Android généré dans `android/`
 - Icônes FabStock SII aux 5 densités Android (48 → 192px) via `npm run gen:icons`
 - APK nommé `FabStock-SII-v{versionName}.apk`
