@@ -5,6 +5,7 @@ const config: CapacitorConfig = {
   appName: 'FabStock SII',
   webDir: 'dist',
   server: {
+    url: 'https://fablabsii.web.app',
     androidScheme: 'https',
   },
   android: {
