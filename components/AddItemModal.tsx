@@ -1,5 +1,6 @@
 
 import React, { useState } from 'react';
+import { SupabaseClient } from '@supabase/supabase-js';
 import { InventoryItem, Category, FabLabLocation } from '../types';
 import { analyzeItemText } from '../services/geminiService';
 import { X, Sparkles, Loader2 } from 'lucide-react';
@@ -8,9 +9,10 @@ interface AddItemModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAdd: (item: Omit<InventoryItem, 'id' | 'lastUpdated' | 'history'>) => void;
+  supabase: SupabaseClient;
 }
 
-const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd }) => {
+const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd, supabase }) => {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [smartInput, setSmartInput] = useState('');
   
@@ -31,7 +33,7 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd }) =
     
     setIsAnalyzing(true);
     try {
-      const result = await analyzeItemText(smartInput);
+      const result = await analyzeItemText(smartInput, supabase);
       if (result) {
         setFormData({
           name: result.name || '',

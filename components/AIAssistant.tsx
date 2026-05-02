@@ -1,11 +1,13 @@
 
 import React, { useState, useRef, useEffect } from 'react';
+import { SupabaseClient } from '@supabase/supabase-js';
 import { InventoryItem } from '../types';
 import { getFabLabAdvice } from '../services/geminiService';
 import { Send, Bot, User, Loader2 } from 'lucide-react';
 
 interface AIAssistantProps {
   inventory: InventoryItem[];
+  supabase: SupabaseClient;
 }
 
 interface Message {
@@ -14,7 +16,7 @@ interface Message {
   id: string;
 }
 
-const AIAssistant: React.FC<AIAssistantProps> = ({ inventory }) => {
+const AIAssistant: React.FC<AIAssistantProps> = ({ inventory, supabase }) => {
   const [messages, setMessages] = useState<Message[]>([
     { id: '1', role: 'assistant', content: "Bonjour ! Je suis l'assistant du FabLab. Je connais tout l'inventaire. Demandez-moi si nous avons des pièces pour un projet, ou où se trouve un outil !" }
   ]);
@@ -39,7 +41,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ inventory }) => {
     setIsLoading(true);
 
     try {
-      const response = await getFabLabAdvice(userMsg.content, inventory);
+      const response = await getFabLabAdvice(userMsg.content, inventory, supabase);
       const aiMsg: Message = { id: (Date.now() + 1).toString(), role: 'assistant', content: response };
       setMessages(prev => [...prev, aiMsg]);
     } catch (error) {
