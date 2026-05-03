@@ -37,7 +37,8 @@ export const getFabLabAdvice = async (
       const desc = i.description?.trim();
       const stockNote = i.quantity <= i.minQuantity ? ', ⚠️ stock faible' : '';
       const price = i.pricePerUnit ? `, ~${i.pricePerUnit}€/u` : '';
-      return `- [${i.category}] ${i.name}${desc ? ` — ${desc}` : ''} (Qté: ${i.quantity}${stockNote}${price}, Emplacement: ${i.location})`;
+      const updated = i.lastUpdated ? `, maj le ${i.lastUpdated.slice(0, 10)}` : '';
+      return `- [${i.category}] ${i.name}${desc ? ` — ${desc}` : ''} (Qté: ${i.quantity}${stockNote}${price}${updated}, Emplacement: ${i.location})`;
     })
     .join('\n');
 
@@ -52,7 +53,12 @@ export const getFabLabAdvice = async (
   // Prêts actifs (non rendus)
   const activeLoans = loans.filter(l => !l.returnedAt);
   const loanLines = activeLoans
-    .map(l => `- ${l.itemName} x${l.quantity} — emprunté par ${l.borrowerName} (${l.borrowerClass}), retour prévu le ${l.expectedReturn.slice(0, 10)}`)
+    .map(l => {
+      const since = l.dateOut ? `, sorti le ${l.dateOut.slice(0, 10)}` : '';
+      const mgr = l.managedBy ? `, géré par ${l.managedBy}` : '';
+      const notes = l.notes?.trim() ? ` — ${l.notes.trim()}` : '';
+      return `- ${l.itemName} x${l.quantity} — emprunté par ${l.borrowerName} (${l.borrowerClass})${since}, retour prévu le ${l.expectedReturn.slice(0, 10)}${mgr}${notes}`;
+    })
     .join('\n');
 
   // Réservations en cours ou à venir
@@ -64,7 +70,13 @@ export const getFabLabAdvice = async (
   // Tickets de maintenance ouverts
   const openTickets = maintenanceTickets.filter(t => t.status !== 'Done');
   const ticketLines = openTickets
-    .map(t => `- ${t.machineName} [${t.type}, ${t.status}] — ${t.description} (depuis ${t.dateCreated.slice(0, 10)})`)
+    .map(t => {
+      const performer = t.performedBy ? `, en charge : ${t.performedBy}` : '';
+      const parts = t.partsUsed?.trim() ? `, pièces : ${t.partsUsed.trim()}` : '';
+      const cost = t.cost != null ? `, coût : ${t.cost}€` : '';
+      const notes = t.notes?.trim() ? ` — ${t.notes.trim()}` : '';
+      return `- ${t.machineName} [${t.type}, ${t.status}] — ${t.description} (depuis ${t.dateCreated.slice(0, 10)}${performer}${parts}${cost})${notes}`;
+    })
     .join('\n');
 
   const context = [
