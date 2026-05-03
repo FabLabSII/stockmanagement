@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { InventoryItem, Category, FabLabLocation } from '../types';
-import { analyzeItemText } from '../services/geminiService';
+import { analyzeItemText } from '../services/groqService';
 import { X, Sparkles, Loader2 } from 'lucide-react';
 
 interface AddItemModalProps {

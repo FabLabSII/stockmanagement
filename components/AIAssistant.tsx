@@ -2,7 +2,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { InventoryItem, Machine, LoanRecord, Reservation, MaintenanceTicket } from '../types';
-import { getFabLabAdvice, ChatMessage } from '../services/geminiService';
+import { getFabLabAdvice, ChatMessage } from '../services/groqService';
 import { Send, Bot, User, Loader2, Trash2 } from 'lucide-react';
 
 export const CHAT_WELCOME = "Bonjour ! Je suis l'assistant du FabLab. Je connais tout l'inventaire, les machines, les prêts et les réservations. Posez-moi n'importe quelle question !";
