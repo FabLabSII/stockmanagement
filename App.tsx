@@ -13,7 +13,7 @@ import ItemHistoryModal from './components/ItemHistoryModal';
 import ConfirmModal from './components/ConfirmModal';
 import SettingsModal from './components/SettingsModal';
 import LoginScreen from './components/LoginScreen';
-import AIAssistant from './components/AIAssistant';
+import AIAssistant, { ChatUIMessage, CHAT_WELCOME } from './components/AIAssistant';
 import LoanPanel from './components/LoanPanel';
 import ReservationPanel from './components/ReservationPanel';
 import OrderPanel from './components/OrderPanel';
@@ -42,6 +42,10 @@ const App: React.FC = () => {
     reservations, setReservations,
     isLoading, error, settings, supabase, updateSettings, refreshData
   } = useDataProvider();
+
+  const [chatMessages, setChatMessages] = useState<ChatUIMessage[]>([
+    { id: '0', role: 'assistant', content: CHAT_WELCOME },
+  ]);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
@@ -116,6 +120,7 @@ const App: React.FC = () => {
     if (supabase) await supabase.auth.signOut();
     setCurrentUser(null);
     j1CheckedRef.current = false;
+    setChatMessages([{ id: Date.now().toString(), role: 'assistant', content: CHAT_WELCOME }]);
   };
 
   // Rappel J-1 : vérifie une fois par session les prêts à rendre demain
@@ -352,7 +357,7 @@ const App: React.FC = () => {
             {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} currentUser={currentUser} />}
             {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}
             {currentView === 'team' && <TeamList members={teamMembers} onAddMember={handleAddMember} onUpdateMember={handleUpdateMember} onDeleteMember={handleDeleteMember} onEditMember={setEditingMember} currentUser={currentUser} settings={settings} supabase={supabase} />}
-            {currentView === 'assistant' && <AIAssistant inventory={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} supabase={supabase!} />}
+            {currentView === 'assistant' && <AIAssistant inventory={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} supabase={supabase!} messages={chatMessages} onMessagesChange={setChatMessages} />}
         </div>
       </main>
       <AddItemModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} onAdd={handleAddItem} supabase={supabase!} />

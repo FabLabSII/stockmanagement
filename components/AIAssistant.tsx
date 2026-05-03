@@ -5,6 +5,14 @@ import { InventoryItem, Machine, LoanRecord, Reservation, MaintenanceTicket } fr
 import { getFabLabAdvice, ChatMessage } from '../services/geminiService';
 import { Send, Bot, User, Loader2, Trash2 } from 'lucide-react';
 
+export const CHAT_WELCOME = "Bonjour ! Je suis l'assistant du FabLab. Je connais tout l'inventaire, les machines, les prêts et les réservations. Posez-moi n'importe quelle question !";
+
+export interface ChatUIMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  id: string;
+}
+
 interface AIAssistantProps {
   inventory: InventoryItem[];
   machines: Machine[];
@@ -12,20 +20,14 @@ interface AIAssistantProps {
   reservations: Reservation[];
   maintenanceTickets: MaintenanceTicket[];
   supabase: SupabaseClient;
+  messages: ChatUIMessage[];
+  onMessagesChange: (msgs: ChatUIMessage[]) => void;
 }
 
-const WELCOME = "Bonjour ! Je suis l'assistant du FabLab. Je connais tout l'inventaire. Demandez-moi si nous avons des pièces pour un projet, ou où se trouve un outil !";
-
-interface Message {
-  role: 'user' | 'assistant';
-  content: string;
-  id: string;
-}
-
-const AIAssistant: React.FC<AIAssistantProps> = ({ inventory, machines, loans, reservations, maintenanceTickets, supabase }) => {
-  const [messages, setMessages] = useState<Message[]>([
-    { id: '0', role: 'assistant', content: WELCOME },
-  ]);
+const AIAssistant: React.FC<AIAssistantProps> = ({
+  inventory, machines, loans, reservations, maintenanceTickets,
+  supabase, messages, onMessagesChange,
+}) => {
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -37,7 +39,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ inventory, machines, loans, r
   const handleSend = async () => {
     if (!input.trim() || isLoading) return;
 
-    const userMsg: Message = { id: Date.now().toString(), role: 'user', content: input };
+    const userMsg: ChatUIMessage = { id: Date.now().toString(), role: 'user', content: input };
 
     // Historique : exclut le message de bienvenue (index 0), limité aux 20 derniers échanges
     const history: ChatMessage[] = messages
@@ -45,28 +47,22 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ inventory, machines, loans, r
       .slice(-20)
       .map(({ role, content }) => ({ role, content }));
 
-    setMessages(prev => [...prev, userMsg]);
+    onMessagesChange([...messages, userMsg]);
     setInput('');
     setIsLoading(true);
 
     try {
       const response = await getFabLabAdvice(userMsg.content, inventory, machines, loans, reservations, maintenanceTickets, supabase, history);
-      setMessages(prev => [
-        ...prev,
-        { id: (Date.now() + 1).toString(), role: 'assistant', content: response },
-      ]);
+      onMessagesChange([...messages, userMsg, { id: (Date.now() + 1).toString(), role: 'assistant', content: response }]);
     } catch {
-      setMessages(prev => [
-        ...prev,
-        { id: (Date.now() + 1).toString(), role: 'assistant', content: "Désolé, j'ai rencontré une erreur de connexion." },
-      ]);
+      onMessagesChange([...messages, userMsg, { id: (Date.now() + 1).toString(), role: 'assistant', content: "Désolé, j'ai rencontré une erreur de connexion." }]);
     } finally {
       setIsLoading(false);
     }
   };
 
   const handleClear = () => {
-    setMessages([{ id: Date.now().toString(), role: 'assistant', content: WELCOME }]);
+    onMessagesChange([{ id: Date.now().toString(), role: 'assistant', content: CHAT_WELCOME }]);
   };
 
   const hasHistory = messages.length > 1;
@@ -133,7 +129,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ inventory, machines, loans, r
           <input
             type="text"
             className="flex-1 px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none text-sm transition-shadow"
-            placeholder="Posez une question sur le stock (ex: 'Puis-je construire un robot ?')"
+            placeholder="Posez une question sur le stock, les machines, les réservations…"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSend()}
