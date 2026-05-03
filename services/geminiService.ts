@@ -30,7 +30,9 @@ export const getFabLabAdvice = async (
   const inventoryContext = inventory
     .map(i => {
       const desc = i.description?.trim();
-      return `- ${i.name}${desc ? ` — ${desc}` : ''} (Qté: ${i.quantity}, Emplacement: ${i.location})`;
+      const stockNote = i.quantity <= i.minQuantity ? ', ⚠️ stock faible' : '';
+      const price = i.pricePerUnit ? `, ~${i.pricePerUnit}€/u` : '';
+      return `- [${i.category}] ${i.name}${desc ? ` — ${desc}` : ''} (Qté: ${i.quantity}${stockNote}${price}, Emplacement: ${i.location})`;
     })
     .join('\n');
 
