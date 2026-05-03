@@ -145,7 +145,9 @@ const MaintenancePanel: React.FC<MaintenancePanelProps> = ({ tickets, machines, 
                                     <p className="truncate text-slate-500" title={ticket.description}>{ticket.description}</p>
                                     {ticket.notes && (
                                         <div className="mt-2 text-xs text-emerald-700 bg-emerald-50 p-2 rounded border border-emerald-100" title={ticket.notes}>
-                                            <span className="font-bold block mb-0.5">Rapport:</span> 
+                                            <span className="font-bold block mb-0.5">
+                                                Rapport{ticket.resolutionDate ? ` — ${new Date(ticket.resolutionDate).toLocaleDateString()}` : ''} :
+                                            </span>
                                             <span className="line-clamp-2">{ticket.notes}</span>
                                         </div>
                                     )}
