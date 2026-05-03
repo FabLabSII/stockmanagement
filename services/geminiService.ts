@@ -67,10 +67,11 @@ export const getFabLabAdvice = async (
     .map(r => `- ${r.machineName} — ${r.reservedBy} (${r.reservedClass}), du ${r.dateStart.slice(0, 10)} au ${r.dateEnd.slice(0, 10)}, objet: ${r.purpose} [${r.status}]`)
     .join('\n');
 
-  // Historique complet des mouvements de stock, trié du plus récent au plus ancien
+  // Mouvements de stock — 100 plus récents (toutes dates confondues)
   const recentMovements = inventory
     .flatMap(i => (i.history || []).map(h => ({ ...h, itemName: i.name })))
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .slice(0, 100);
   const movementLines = recentMovements
     .map(h => {
       const sign = h.quantityChange > 0 ? '+' : '';
@@ -110,7 +111,10 @@ export const getFabLabAdvice = async (
     },
   });
 
-  if (error) return `Erreur : ${error.message}`;
+  if (error) {
+    if (error.message?.includes('non-2xx')) return "Le service IA est temporairement indisponible. Réessayez dans quelques secondes.";
+    return `Erreur : ${error.message}`;
+  }
   if (data?.error) return `Erreur : ${data.error}`;
   return data?.content || "Désolé, je n'ai pas pu générer de réponse.";
 };
