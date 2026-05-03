@@ -82,10 +82,10 @@ export const getFabLabAdvice = async (
   const context = [
     `=== INVENTAIRE ===\n${inventoryLines || 'Aucun article.'}`,
     `=== MACHINES ===\n${machineLines || 'Aucune machine.'}`,
-    activeLoans.length  ? `=== PRÊTS EN COURS ===\n${loanLines}` : '',
-    activeReservations.length ? `=== RÉSERVATIONS EN COURS / À VENIR ===\n${reservationLines}` : '',
-    openTickets.length  ? `=== MAINTENANCE EN COURS ===\n${ticketLines}` : '',
-  ].filter(Boolean).join('\n\n');
+    `=== PRÊTS EN COURS ===\n${loanLines || 'Aucun prêt en cours.'}`,
+    `=== RÉSERVATIONS EN COURS / À VENIR ===\n${reservationLines || 'Aucune réservation en cours ou à venir.'}`,
+    `=== MAINTENANCE EN COURS ===\n${ticketLines || 'Aucun ticket de maintenance en cours.'}`,
+  ].join('\n\n');
 
   const { data, error } = await supabase.functions.invoke('groq-proxy', {
     body: {
