@@ -177,15 +177,19 @@ Fonctionnalités :
 - **Analyse d'article** : en création d'article, description en langage naturel → JSON structuré
   (nom, catégorie, emplacement, quantité, prix estimé)
 
-Contexte transmis à chaque appel (sections omises si vides) :
+Contexte transmis à chaque appel (toutes les sections sont toujours présentes) :
 - `=== INVENTAIRE ===` : tous les articles (nom, description, catégorie, qté, ⚠️ si stock faible,
   prix, date de dernière mise à jour, emplacement)
 - `=== MACHINES ===` : toutes les machines (modèle, statut, emplacement, notes)
+- `=== HISTORIQUE DES MOUVEMENTS DE STOCK ===` : intégralité des mouvements (ajout, retrait,
+  ajustement) triés du plus récent au plus ancien — permet de répondre à toute question
+  temporelle ("Y a-t-il eu un mouvement ce mois-ci ?", "Quand a-t-on reçu du PLA ?")
 - `=== PRÊTS EN COURS ===` : prêts non rendus (article, emprunteur, classe, date de sortie,
   retour prévu, gestionnaire, notes)
 - `=== RÉSERVATIONS EN COURS / À VENIR ===` : réservations non terminées ni annulées
-- `=== MAINTENANCE EN COURS ===` : tickets non clos (type, statut, description, responsable,
-  pièces utilisées, coût, notes)
+  (créneaux dateStart/dateEnd inclus)
+- `=== MAINTENANCE EN COURS ===` : tickets non clos (type, statut, description, date de création,
+  responsable, pièces utilisées, coût, notes)
 
 Architecture proxy :
 ```
