@@ -67,14 +67,9 @@ export const getFabLabAdvice = async (
     .map(r => `- ${r.machineName} — ${r.reservedBy} (${r.reservedClass}), du ${r.dateStart.slice(0, 10)} au ${r.dateEnd.slice(0, 10)}, objet: ${r.purpose} [${r.status}]`)
     .join('\n');
 
-  // Mouvements de stock des 7 derniers jours
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - 7);
+  // Historique complet des mouvements de stock, trié du plus récent au plus ancien
   const recentMovements = inventory
-    .flatMap(i => (i.history || [])
-      .filter(h => new Date(h.date) >= cutoff)
-      .map(h => ({ ...h, itemName: i.name }))
-    )
+    .flatMap(i => (i.history || []).map(h => ({ ...h, itemName: i.name })))
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   const movementLines = recentMovements
     .map(h => {
@@ -99,7 +94,7 @@ export const getFabLabAdvice = async (
   const context = [
     `=== INVENTAIRE ===\n${inventoryLines || 'Aucun article.'}`,
     `=== MACHINES ===\n${machineLines || 'Aucune machine.'}`,
-    `=== MOUVEMENTS DE STOCK (7 derniers jours) ===\n${movementLines || 'Aucun mouvement ces 7 derniers jours.'}`,
+    `=== HISTORIQUE DES MOUVEMENTS DE STOCK ===\n${movementLines || 'Aucun mouvement enregistré.'}`,
     `=== PRÊTS EN COURS ===\n${loanLines || 'Aucun prêt en cours.'}`,
     `=== RÉSERVATIONS EN COURS / À VENIR ===\n${reservationLines || 'Aucune réservation en cours ou à venir.'}`,
     `=== MAINTENANCE EN COURS ===\n${ticketLines || 'Aucun ticket de maintenance en cours.'}`,
