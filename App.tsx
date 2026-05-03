@@ -352,7 +352,7 @@ const App: React.FC = () => {
             {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} currentUser={currentUser} />}
             {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}
             {currentView === 'team' && <TeamList members={teamMembers} onAddMember={handleAddMember} onUpdateMember={handleUpdateMember} onDeleteMember={handleDeleteMember} onEditMember={setEditingMember} currentUser={currentUser} settings={settings} supabase={supabase} />}
-            {currentView === 'assistant' && <AIAssistant inventory={items} supabase={supabase!} />}
+            {currentView === 'assistant' && <AIAssistant inventory={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} supabase={supabase!} />}
         </div>
       </main>
       <AddItemModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} onAdd={handleAddItem} supabase={supabase!} />

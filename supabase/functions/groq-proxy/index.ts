@@ -49,13 +49,12 @@ Retourne uniquement un JSON valide avec ces champs :
       responseFormat = { type: 'json_object' }
 
     } else if (action === 'chat') {
-      const { query, inventoryContext, locations, history = [] } = payload
+      const { query, context, locations, history = [] } = payload
 
-      // Inventaire transmis une seule fois dans le system message
       messages = [
         {
           role: 'system',
-          content: `Tu es l'assistant expert du FabLab SII. Emplacements autorisés : ${locations}. Sois technique, concis et utile. Indique précisément l'emplacement si l'objet est en stock.\n\nInventaire actuel :\n${inventoryContext}`,
+          content: `Tu es l'assistant expert du FabLab SII. Emplacements autorisés : ${locations}. Sois technique, concis et utile. Indique précisément l'emplacement si l'objet est en stock.\n\n${context}`,
         },
         // Historique de la conversation (maximum 20 messages)
         ...history.slice(-20),

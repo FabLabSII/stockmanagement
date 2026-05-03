@@ -1,12 +1,16 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { InventoryItem } from '../types';
+import { InventoryItem, Machine, LoanRecord, Reservation, MaintenanceTicket } from '../types';
 import { getFabLabAdvice, ChatMessage } from '../services/geminiService';
 import { Send, Bot, User, Loader2, Trash2 } from 'lucide-react';
 
 interface AIAssistantProps {
   inventory: InventoryItem[];
+  machines: Machine[];
+  loans: LoanRecord[];
+  reservations: Reservation[];
+  maintenanceTickets: MaintenanceTicket[];
   supabase: SupabaseClient;
 }
 
@@ -18,7 +22,7 @@ interface Message {
   id: string;
 }
 
-const AIAssistant: React.FC<AIAssistantProps> = ({ inventory, supabase }) => {
+const AIAssistant: React.FC<AIAssistantProps> = ({ inventory, machines, loans, reservations, maintenanceTickets, supabase }) => {
   const [messages, setMessages] = useState<Message[]>([
     { id: '0', role: 'assistant', content: WELCOME },
   ]);
@@ -46,7 +50,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ inventory, supabase }) => {
     setIsLoading(true);
 
     try {
-      const response = await getFabLabAdvice(userMsg.content, inventory, supabase, history);
+      const response = await getFabLabAdvice(userMsg.content, inventory, machines, loans, reservations, maintenanceTickets, supabase, history);
       setMessages(prev => [
         ...prev,
         { id: (Date.now() + 1).toString(), role: 'assistant', content: response },
