@@ -67,9 +67,11 @@ Un chatbot (**FabAssistant**) est intégré dans l'interface. Il repose sur **Gr
 le modèle **Llama 3.3 70B**, disponible en accès gratuit sans facturation.
 
 Il connaît l'ensemble du FabLab : inventaire, machines, prêts en cours, réservations et tickets
-de maintenance ouverts. Il conserve un **historique de 10 échanges** par session (bouton corbeille
-pour repartir à zéro). Il peut aussi analyser une description en langage naturel pour créer un
-article automatiquement.
+de maintenance ouverts. Il conserve un **historique de 10 échanges** qui persiste lorsqu'on
+navigue entre les panneaux (réinitialisé uniquement à la déconnexion). Bouton corbeille pour
+repartir à zéro manuellement. Il connaît aussi toute l'interface de l'application et guide
+l'utilisateur étape par étape dans n'importe quelle procédure (réservation, prêt, maintenance…).
+Il peut également analyser une description en langage naturel pour créer un article automatiquement.
 
 La clé API Groq est sécurisée côté serveur via une **Edge Function Supabase** (`groq-proxy`) —
 elle n'est jamais exposée dans le code client.

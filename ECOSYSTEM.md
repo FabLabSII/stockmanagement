@@ -166,9 +166,13 @@ passe d'application Gmail.
 
 Fonctionnalités :
 - **FabAssistant** : chatbot dans l'interface, accessible depuis le menu latéral, avec
-  **historique de conversation** (10 derniers échanges conservés en session)
+  **historique de conversation** (10 derniers échanges, persistant entre les panneaux —
+  réinitialisé uniquement à la déconnexion)
 - Répond aux questions sur l'inventaire, les machines, les prêts, les réservations et
   la maintenance (localisation, disponibilité, état, conseils)
+- Connaît l'ensemble de l'interface : navigation, procédures détaillées pour chaque panneau
+  (réservation, prêt, maintenance, équipe…), droits par rôle — il guide l'utilisateur
+  étape par étape sans le renvoyer vers "l'équipe"
 - Bouton "Nouvelle conversation" pour réinitialiser l'historique
 - **Analyse d'article** : en création d'article, description en langage naturel → JSON structuré
   (nom, catégorie, emplacement, quantité, prix estimé)
