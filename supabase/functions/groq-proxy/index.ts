@@ -47,18 +47,22 @@ Retourne uniquement un JSON valide avec ces champs :
 - estimatedPrice : prix unitaire estimé en euros (nombre)`,
       }]
       responseFormat = { type: 'json_object' }
+
     } else if (action === 'chat') {
-      const { query, inventoryContext, locations } = payload
+      const { query, inventoryContext, locations, history = [] } = payload
+
+      // Inventaire transmis une seule fois dans le system message
       messages = [
         {
           role: 'system',
-          content: `Tu es l'assistant expert du FabLab SII. Emplacements autorisés : ${locations}. Sois technique, concis et utile. Indique précisément l'emplacement si l'objet est en stock.`,
+          content: `Tu es l'assistant expert du FabLab SII. Emplacements autorisés : ${locations}. Sois technique, concis et utile. Indique précisément l'emplacement si l'objet est en stock.\n\nInventaire actuel :\n${inventoryContext}`,
         },
-        {
-          role: 'user',
-          content: `Inventaire actuel :\n${inventoryContext}\n\nQuestion : ${query}`,
-        },
+        // Historique de la conversation (maximum 20 messages)
+        ...history.slice(-20),
+        // Question courante
+        { role: 'user', content: query },
       ]
+
     } else {
       throw new Error('Action inconnue')
     }

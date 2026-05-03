@@ -1,6 +1,11 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { InventoryItem, Category, FabLabLocation } from '../types';
 
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export const analyzeItemText = async (text: string, supabase: SupabaseClient): Promise<any> => {
   const { data, error } = await supabase.functions.invoke('groq-proxy', {
     body: {
@@ -19,7 +24,8 @@ export const analyzeItemText = async (text: string, supabase: SupabaseClient): P
 export const getFabLabAdvice = async (
   query: string,
   inventory: InventoryItem[],
-  supabase: SupabaseClient
+  supabase: SupabaseClient,
+  history: ChatMessage[] = []
 ): Promise<string> => {
   const inventoryContext = inventory
     .map(i => `- ${i.name} (Qté: ${i.quantity}, Emplacement: ${i.location})`)
@@ -31,6 +37,7 @@ export const getFabLabAdvice = async (
       query,
       inventoryContext,
       locations: Object.values(FabLabLocation).join(', '),
+      history,
     },
   });
 
