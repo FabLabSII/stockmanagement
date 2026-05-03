@@ -96,10 +96,12 @@ VITE_SUPABASE_KEY=votre_anon_key
 VITE_EMAILJS_SERVICE_ID=service_xxxxxx
 VITE_EMAILJS_TEMPLATE_ID=template_xxxxxx
 VITE_EMAILJS_PUBLIC_KEY=votre_public_key
-GROQ_API_KEY=votre_api_key_groq
 ```
 
 Les mêmes variables doivent être déclarées dans **GitHub → Settings → Secrets and variables → Actions** pour que GitHub Pages fonctionne.
+
+> `GROQ_API_KEY` n'est **pas** dans le `.env`. Elle est stockée comme secret Supabase et
+> injectée uniquement dans l'Edge Function `groq-proxy` (jamais dans le bundle JS).
 
 > EmailJS est utilisé uniquement pour les **notifications** (stock faible, maintenance, prêts, réservations). Les **invitations** passent exclusivement par Supabase Edge Functions.
 
@@ -107,20 +109,23 @@ Les mêmes variables doivent être déclarées dans **GitHub → Settings → Se
 
 ## 6. Supabase Edge Functions
 
-Deux Edge Functions sont déployées sur le projet Supabase :
+Trois Edge Functions sont déployées sur le projet Supabase :
 
 | Fonction | Rôle |
 |---|---|
 | `invite-user` | Invitation des membres (new invite, resend, reset mot de passe) |
+| `groq-proxy` | Proxy sécurisé pour l'assistant IA — appelle Groq côté serveur, vérifie le JWT |
 | `send-notification` | Réservée (non active — EmailJS conservé pour les notifications) |
 
 ### Redéployer après modification
 
 ```bash
 npx supabase@latest functions deploy invite-user --project-ref zroptqfkhmjljomhoebk
+npx supabase@latest functions deploy groq-proxy --project-ref zroptqfkhmjljomhoebk
 ```
 
 Les secrets `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` sont injectés automatiquement par Supabase.
+`GROQ_API_KEY` doit être ajouté manuellement : `npx supabase@latest secrets set GROQ_API_KEY=<clé> --project-ref zroptqfkhmjljomhoebk`
 
 ---
 
@@ -214,4 +219,4 @@ Normal si on compile les Edge Functions. Vérifier que `supabase/functions` est 
 Vérifier que `VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID` et `VITE_EMAILJS_PUBLIC_KEY` sont définis dans `.env` (Firebase) et dans les secrets GitHub Actions (GitHub Pages).
 
 ### Assistant IA ne répond pas
-Vérifier que `GROQ_API_KEY` est défini dans `.env` (Firebase) et dans les secrets GitHub Actions (GitHub Pages). La clé est obtenue sur [console.groq.com](https://console.groq.com) — free tier : 30 requêtes/min, 14 400/jour.
+Vérifier que `GROQ_API_KEY` est bien défini comme **secret Supabase** (pas dans `.env` ni GitHub Actions) et que l'Edge Function `groq-proxy` est déployée. La clé est obtenue sur [console.groq.com](https://console.groq.com) — free tier : 30 requêtes/min, 14 400/jour.

@@ -160,21 +160,42 @@ passe d'application Gmail.
 
 **Fournisseur** : Groq (`https://console.groq.com`)
 **Modèle** : `llama-3.3-70b-versatile`
-**Fichier** : `services/geminiService.ts` (nom historique, contenu Groq)
-**Variable d'env** : `GROQ_API_KEY`
+**Fichier client** : `services/geminiService.ts` (nom historique, contenu Groq)
+**Edge Function proxy** : `supabase/functions/groq-proxy/index.ts`
+**Clé API** : stockée comme secret Supabase (`GROQ_API_KEY`) — jamais dans le bundle JS
 
 Fonctionnalités :
-- **FabAssistant** : chatbot dans l'interface, accessible depuis le menu latéral
-- Répond aux questions sur l'inventaire (localisation, disponibilité, conseils)
+- **FabAssistant** : chatbot dans l'interface, accessible depuis le menu latéral, avec
+  **historique de conversation** (10 derniers échanges conservés en session)
+- Répond aux questions sur l'inventaire, les machines, les prêts, les réservations et
+  la maintenance (localisation, disponibilité, état, conseils)
+- Bouton "Nouvelle conversation" pour réinitialiser l'historique
 - **Analyse d'article** : en création d'article, description en langage naturel → JSON structuré
   (nom, catégorie, emplacement, quantité, prix estimé)
+
+Contexte transmis à chaque appel (sections omises si vides) :
+- `=== INVENTAIRE ===` : tous les articles (nom, description, catégorie, qté, ⚠️ si stock faible,
+  prix, date de dernière mise à jour, emplacement)
+- `=== MACHINES ===` : toutes les machines (modèle, statut, emplacement, notes)
+- `=== PRÊTS EN COURS ===` : prêts non rendus (article, emprunteur, classe, date de sortie,
+  retour prévu, gestionnaire, notes)
+- `=== RÉSERVATIONS EN COURS / À VENIR ===` : réservations non terminées ni annulées
+- `=== MAINTENANCE EN COURS ===` : tickets non clos (type, statut, description, responsable,
+  pièces utilisées, coût, notes)
+
+Architecture proxy :
+```
+Client → supabase.functions.invoke('groq-proxy') → Edge Function (Deno)
+                                                         │ GROQ_API_KEY (secret Supabase)
+                                                         ▼
+                                               api.groq.com/openai/v1/…
+```
+La clé Groq ne transite jamais côté navigateur. L'Edge Function vérifie le JWT utilisateur
+avant tout appel — seuls les utilisateurs connectés peuvent interroger l'assistant.
 
 Limites du free tier :
 - 30 requêtes/minute
 - 14 400 requêtes/jour
-
-> Pas d'historique de conversation : chaque question est indépendante.
-> Chaque appel transmet l'intégralité de l'inventaire en contexte système.
 
 **Pourquoi Groq plutôt que Gemini** : le compte Google associé au projet présentait un quota
 free tier à 0 sur l'API Generative Language, empêchant tout appel même gratuit. Groq ne
@@ -256,12 +277,13 @@ VITE_SUPABASE_KEY=<anon key>
 VITE_EMAILJS_SERVICE_ID=service_mgc0sb9
 VITE_EMAILJS_TEMPLATE_ID=template_fabstock_notify
 VITE_EMAILJS_PUBLIC_KEY=VTJa45hwHqbpC-3Uc
-GROQ_API_KEY=<clé Groq>
 GEMINI_API_KEY=<clé Gemini — non utilisée>
 ```
 
 Les variables `VITE_*` sont accessibles dans le code via `import.meta.env.VITE_*`.
-`GROQ_API_KEY` est exposée via le bloc `define` de `vite.config.ts` sous `process.env.GROQ_API_KEY`.
+
+> `GROQ_API_KEY` n'est **plus** dans le `.env` ni dans le bundle JS. Elle est stockée
+> comme secret Supabase et injectée uniquement dans l'Edge Function `groq-proxy`.
 
 ---
 
@@ -308,8 +330,9 @@ Login → "Mot de passe oublié ?" → email saisi
   s'ils sont exposés accidentellement
 - **Clé anon Supabase** : clé publique (safe) — les accès sont contrôlés par les politiques RLS,
   pas par la clé elle-même
-- **Groq API Key** : intégrée dans le bundle JS au build (visible côté client) — acceptable pour
-  un outil interne avec free tier
+- **Groq API Key** : stockée comme secret Supabase, jamais dans le bundle JS — l'Edge Function
+  `groq-proxy` l'injecte côté serveur ; seuls les utilisateurs authentifiés (JWT vérifié) peuvent
+  appeler le proxy
 
 ---
 
@@ -323,7 +346,7 @@ Login → "Mot de passe oublié ?" → email saisi
 | Gradle JAVA_COMPILER error | JRE seul, pas JDK | Pointer `JAVA_HOME` vers `/snap/android-studio/209/jbr` |
 | GitHub Actions échoue — Pages | GitHub Pages non activé ou dépôt privé | Activer Settings → Pages → GitHub Actions |
 | Gemini API quota 0 | Compte Google sans facturation / free tier verrouillé | Utiliser Groq (solution actuelle) |
-| `process.env.API_KEY` undefined | Nom de variable incorrect dans geminiService | Corrigé : `process.env.GROQ_API_KEY` |
+| `process.env.API_KEY` undefined | Nom de variable incorrect dans geminiService | Obsolète : la clé est désormais un secret Supabase, plus de `define` dans vite.config |
 
 ---
 

@@ -64,9 +64,15 @@ via les Edge Functions Supabase. Ce chemin ne dépend d'aucune configuration SMT
 ## Assistant IA — Groq
 
 Un chatbot (**FabAssistant**) est intégré dans l'interface. Il repose sur **Groq Cloud** et
-le modèle **Llama 3.3 70B**, disponible en accès gratuit sans facturation. Il permet de
-localiser du matériel dans l'inventaire, d'obtenir des conseils techniques et d'analyser
-une description en langage naturel pour créer un article automatiquement.
+le modèle **Llama 3.3 70B**, disponible en accès gratuit sans facturation.
+
+Il connaît l'ensemble du FabLab : inventaire, machines, prêts en cours, réservations et tickets
+de maintenance ouverts. Il conserve un **historique de 10 échanges** par session (bouton corbeille
+pour repartir à zéro). Il peut aussi analyser une description en langage naturel pour créer un
+article automatiquement.
+
+La clé API Groq est sécurisée côté serveur via une **Edge Function Supabase** (`groq-proxy`) —
+elle n'est jamais exposée dans le code client.
 
 ---
 

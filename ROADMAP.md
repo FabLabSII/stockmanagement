@@ -4,16 +4,13 @@
 
 ---
 
-## 1. Sécurité — Proxy Groq via Edge Function
+## ✅ 1. Sécurité — Proxy Groq via Edge Function
 
-**Problème actuel** : `GROQ_API_KEY` est intégrée dans le bundle JS au moment du build. Elle est lisible
-par quiconque inspecte les sources de la page (DevTools → Sources).
+**Implémenté le 2026-05-03.**
 
-**Solution** : créer une Edge Function Supabase `groq-proxy` qui reçoit la question de l'utilisateur,
-appelle l'API Groq côté serveur, et retourne la réponse. La clé ne quitterait jamais le backend.
-
-**Impact** : élevé — la clé ne serait plus exposée côté client.
-**Effort** : faible — une Edge Function de ~30 lignes suffit.
+Edge Function `groq-proxy` déployée sur Supabase. `GROQ_API_KEY` stockée comme secret Supabase,
+retirée du bundle JS et du `.env`. JWT utilisateur vérifié à chaque appel. `groq-sdk` retiré
+des dépendances npm.
 
 ---
 
@@ -57,17 +54,14 @@ déployer automatiquement sur Firebase Hosting à chaque push sur `main`.
 
 ---
 
-## 5. Assistant IA — Historique de conversation
+## ✅ 5. Assistant IA — Historique de conversation
 
-**Problème actuel** : chaque message au FabAssistant est indépendant. L'assistant ne se souvient pas
-de la question précédente dans la même session.
+**Implémenté le 2026-05-03.**
 
-**Solution** : conserver un tableau de messages `{ role, content }` dans le state React et l'inclure
-dans chaque appel API Groq. L'historique serait limité aux N derniers échanges pour éviter de
-dépasser la fenêtre de contexte.
-
-**Impact** : moyen — améliore nettement l'utilité pour des questions de suivi ("et pour cette machine ?").
-**Effort** : faible — quelques dizaines de lignes dans `geminiService.ts` et `AIAssistant.tsx`.
+Historique de 10 échanges conservé en session React. Bouton corbeille pour réinitialiser.
+Inventaire déplacé dans le `system` message (transmis une seule fois). Contexte étendu à
+machines, prêts actifs, réservations en cours et tickets de maintenance ouverts. Tous les
+champs pertinents de chaque type sont inclus.
 
 ---
 
