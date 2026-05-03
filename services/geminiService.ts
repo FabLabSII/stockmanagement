@@ -67,6 +67,23 @@ export const getFabLabAdvice = async (
     .map(r => `- ${r.machineName} — ${r.reservedBy} (${r.reservedClass}), du ${r.dateStart.slice(0, 10)} au ${r.dateEnd.slice(0, 10)}, objet: ${r.purpose} [${r.status}]`)
     .join('\n');
 
+  // Mouvements de stock des 7 derniers jours
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - 7);
+  const recentMovements = inventory
+    .flatMap(i => (i.history || [])
+      .filter(h => new Date(h.date) >= cutoff)
+      .map(h => ({ ...h, itemName: i.name }))
+    )
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  const movementLines = recentMovements
+    .map(h => {
+      const sign = h.quantityChange > 0 ? '+' : '';
+      const project = h.project ? ` — ${h.project}` : '';
+      return `- ${h.date.slice(0, 10)} | ${h.type} | ${h.itemName} : ${sign}${h.quantityChange} (reste: ${h.remainingQuantity}) par ${h.user}${project}`;
+    })
+    .join('\n');
+
   // Tickets de maintenance ouverts
   const openTickets = maintenanceTickets.filter(t => t.status !== 'Done');
   const ticketLines = openTickets
@@ -82,6 +99,7 @@ export const getFabLabAdvice = async (
   const context = [
     `=== INVENTAIRE ===\n${inventoryLines || 'Aucun article.'}`,
     `=== MACHINES ===\n${machineLines || 'Aucune machine.'}`,
+    `=== MOUVEMENTS DE STOCK (7 derniers jours) ===\n${movementLines || 'Aucun mouvement ces 7 derniers jours.'}`,
     `=== PRÊTS EN COURS ===\n${loanLines || 'Aucun prêt en cours.'}`,
     `=== RÉSERVATIONS EN COURS / À VENIR ===\n${reservationLines || 'Aucune réservation en cours ou à venir.'}`,
     `=== MAINTENANCE EN COURS ===\n${ticketLines || 'Aucun ticket de maintenance en cours.'}`,
