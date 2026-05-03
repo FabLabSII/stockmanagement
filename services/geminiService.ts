@@ -80,15 +80,18 @@ export const getFabLabAdvice = async (
     })
     .join('\n');
 
-  // Tickets de maintenance ouverts
-  const openTickets = maintenanceTickets.filter(t => t.status !== 'Done');
-  const ticketLines = openTickets
+  // Tous les tickets de maintenance, triés du plus récent au plus ancien (50 max)
+  const sortedTickets = [...maintenanceTickets]
+    .sort((a, b) => new Date(b.dateCreated).getTime() - new Date(a.dateCreated).getTime())
+    .slice(0, 50);
+  const ticketLines = sortedTickets
     .map(t => {
-      const performer = t.performedBy ? `, en charge : ${t.performedBy}` : '';
+      const performer = t.performedBy ? `, réalisé par : ${t.performedBy}` : '';
       const parts = t.partsUsed?.trim() ? `, pièces : ${t.partsUsed.trim()}` : '';
       const cost = t.cost != null ? `, coût : ${t.cost}€` : '';
+      const resolution = t.resolutionDate ? `, clôturé le ${t.resolutionDate.slice(0, 10)}` : '';
       const notes = t.notes?.trim() ? ` — ${t.notes.trim()}` : '';
-      return `- ${t.machineName} [${t.type}, ${t.status}] — ${t.description} (depuis ${t.dateCreated.slice(0, 10)}${performer}${parts}${cost})${notes}`;
+      return `- ${t.machineName} [${t.type}, ${t.status}] — ${t.description} (créé le ${t.dateCreated.slice(0, 10)}${resolution}${performer}${parts}${cost})${notes}`;
     })
     .join('\n');
 
@@ -98,7 +101,7 @@ export const getFabLabAdvice = async (
     `=== HISTORIQUE DES MOUVEMENTS DE STOCK ===\n${movementLines || 'Aucun mouvement enregistré.'}`,
     `=== PRÊTS EN COURS ===\n${loanLines || 'Aucun prêt en cours.'}`,
     `=== RÉSERVATIONS EN COURS / À VENIR ===\n${reservationLines || 'Aucune réservation en cours ou à venir.'}`,
-    `=== MAINTENANCE EN COURS ===\n${ticketLines || 'Aucun ticket de maintenance en cours.'}`,
+    `=== TICKETS DE MAINTENANCE ===\n${ticketLines || 'Aucun ticket de maintenance.'}`,
   ].join('\n\n');
 
   const { data, error } = await supabase.functions.invoke('groq-proxy', {

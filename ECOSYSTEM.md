@@ -188,8 +188,10 @@ Contexte transmis à chaque appel (toutes les sections sont toujours présentes)
   retour prévu, gestionnaire, notes)
 - `=== RÉSERVATIONS EN COURS / À VENIR ===` : réservations non terminées ni annulées
   (créneaux dateStart/dateEnd inclus)
-- `=== MAINTENANCE EN COURS ===` : tickets non clos (type, statut, description, date de création,
-  responsable, pièces utilisées, coût, notes)
+- `=== TICKETS DE MAINTENANCE ===` : tous les tickets (ouverts et clos), triés du plus récent
+  au plus ancien, limités à 50 — type, statut, description, date de création, date de clôture,
+  responsable, pièces utilisées, coût, notes — permet de répondre à "Quand a-t-on fait la
+  dernière maintenance ?" même sur des tickets déjà résolus
 
 Architecture proxy :
 ```
