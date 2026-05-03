@@ -72,7 +72,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ inventory, machines, loans, r
   const hasHistory = messages.length > 1;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-2rem)] bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+    <div className="flex flex-col h-full bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
       <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center gap-3">
         <div className="w-10 h-10 bg-indigo-600 rounded-full flex items-center justify-center text-white shadow-md">
           <Bot className="w-6 h-6" />
