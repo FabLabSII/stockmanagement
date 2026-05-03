@@ -28,7 +28,10 @@ export const getFabLabAdvice = async (
   history: ChatMessage[] = []
 ): Promise<string> => {
   const inventoryContext = inventory
-    .map(i => `- ${i.name} (Qté: ${i.quantity}, Emplacement: ${i.location})`)
+    .map(i => {
+      const desc = i.description?.trim();
+      return `- ${i.name}${desc ? ` — ${desc}` : ''} (Qté: ${i.quantity}, Emplacement: ${i.location})`;
+    })
     .join('\n');
 
   const { data, error } = await supabase.functions.invoke('groq-proxy', {
