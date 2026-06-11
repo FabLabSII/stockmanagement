@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Reservation, Machine, TeamMember, ReservationStatus } from '../types';
-import { CalendarClock, Plus, CheckCircle, XCircle, AlertTriangle, ChevronLeft, ChevronRight, List, Archive } from 'lucide-react';
+import { CalendarClock, Plus, CheckCircle, XCircle, AlertTriangle, ChevronLeft, ChevronRight, List, Archive, PlayCircle } from 'lucide-react';
 
 interface ReservationPanelProps {
   reservations: Reservation[];
@@ -17,6 +17,7 @@ const STATUS_STYLES: Record<ReservationStatus, string> = {
   'En attente': 'bg-amber-100 text-amber-700 border-amber-200',
   'Annulée':    'bg-rose-100 text-rose-700 border-rose-200',
   'Terminée':   'bg-slate-100 text-slate-600 border-slate-200',
+  'En cours':   'bg-blue-100 text-blue-700 border-blue-200',
 };
 
 const CAL_COLORS = [
@@ -366,6 +367,22 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
                             {r.status === 'Confirmée' && (
+                              <>
+                                <button onClick={() => onUpdateReservationStatus(r.id, 'En cours')}
+                                  className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Marquer en cours">
+                                  <PlayCircle className="w-4 h-4" />
+                                </button>
+                                <button onClick={() => onUpdateReservationStatus(r.id, 'Terminée')}
+                                  className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors" title="Marquer terminée (archiver)">
+                                  <Archive className="w-4 h-4" />
+                                </button>
+                                <button onClick={() => onUpdateReservationStatus(r.id, 'Annulée')}
+                                  className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors" title="Annuler">
+                                  <XCircle className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
+                            {r.status === 'En cours' && (
                               <>
                                 <button onClick={() => onUpdateReservationStatus(r.id, 'Terminée')}
                                   className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors" title="Marquer terminée (archiver)">

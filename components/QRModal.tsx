@@ -1,22 +1,21 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import QRCode from 'qrcode';
-import { InventoryItem } from '../types';
-import { X, QrCode, Camera, Search, Download, ZoomIn } from 'lucide-react';
+import { InventoryItem, Machine } from '../types';
+import { X, QrCode, Camera, Search, Download, ZoomIn, ExternalLink } from 'lucide-react';
 
 interface QRModalProps {
   isOpen: boolean;
   onClose: () => void;
   items: InventoryItem[];
-  // Si renseigné : affiche directement le QR de cet article
   displayItem?: InventoryItem | null;
-  // Si vrai : ouvre en mode scan
+  displayMachine?: Machine | null;
   scanMode?: boolean;
   onItemFound?: (item: InventoryItem) => void;
 }
 
-const QRModal: React.FC<QRModalProps> = ({ isOpen, onClose, items, displayItem, scanMode = false, onItemFound }) => {
-  const [mode, setMode] = useState<'display' | 'scan'>(displayItem ? 'display' : scanMode ? 'scan' : 'display');
+const QRModal: React.FC<QRModalProps> = ({ isOpen, onClose, items, displayItem, displayMachine, scanMode = false, onItemFound }) => {
+  const [mode, setMode] = useState<'display' | 'scan'>((displayItem || displayMachine) ? 'display' : scanMode ? 'scan' : 'display');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(displayItem || null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -27,18 +26,20 @@ const QRModal: React.FC<QRModalProps> = ({ isOpen, onClose, items, displayItem, 
   const streamRef = useRef<MediaStream | null>(null);
   const animFrameRef = useRef<number>(0);
 
-  // Génère le QR code quand un article est sélectionné
+  // Génère le QR code pour un article ou une machine
   useEffect(() => {
-    if (selectedItem) {
+    if (displayMachine) {
+      const content = displayMachine.technicalSheetUrl || `FABSTOCK:MACHINE:${displayMachine.id}:${displayMachine.name}`;
+      QRCode.toDataURL(content, { width: 256, margin: 2, color: { dark: '#1e293b', light: '#ffffff' } })
+        .then(setQrDataUrl).catch(console.error);
+    } else if (selectedItem) {
       QRCode.toDataURL(`FABSTOCK:${selectedItem.id}:${selectedItem.name}`, {
-        width: 256,
-        margin: 2,
-        color: { dark: '#1e293b', light: '#ffffff' }
+        width: 256, margin: 2, color: { dark: '#1e293b', light: '#ffffff' }
       }).then(setQrDataUrl).catch(console.error);
     } else {
       setQrDataUrl('');
     }
-  }, [selectedItem]);
+  }, [selectedItem, displayMachine]);
 
   useEffect(() => {
     if (displayItem) setSelectedItem(displayItem);
@@ -155,7 +156,36 @@ const QRModal: React.FC<QRModalProps> = ({ isOpen, onClose, items, displayItem, 
         </div>
 
         <div className="p-6 space-y-4">
-          {mode === 'display' && (
+          {mode === 'display' && displayMachine && qrDataUrl && (
+            <div className="text-center space-y-4">
+              <div className="font-bold text-slate-800">{displayMachine.name}</div>
+              <div className="text-xs text-slate-500">{displayMachine.model}</div>
+              <div className="flex justify-center">
+                <img src={qrDataUrl} alt="QR Code" className="w-48 h-48 border border-slate-200 rounded-xl p-2" />
+              </div>
+              {displayMachine.technicalSheetUrl ? (
+                <p className="text-xs text-indigo-600">Le QR pointe vers la fiche technique</p>
+              ) : (
+                <p className="text-xs text-slate-400">ID : {displayMachine.id}</p>
+              )}
+              {displayMachine.technicalSheetUrl && (
+                <a href={displayMachine.technicalSheetUrl} target="_blank" rel="noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2 border border-indigo-200 text-indigo-600 rounded-xl text-sm hover:bg-indigo-50 mx-auto">
+                  <ExternalLink className="w-3.5 h-3.5" /> Ouvrir la fiche technique
+                </a>
+              )}
+              <button onClick={() => {
+                const a = document.createElement('a');
+                a.href = qrDataUrl;
+                a.download = `QR_${displayMachine.name.replace(/\s+/g, '_')}.png`;
+                a.click();
+              }} className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-bold hover:bg-indigo-700 mx-auto">
+                <Download className="w-4 h-4" /> Télécharger
+              </button>
+            </div>
+          )}
+
+          {mode === 'display' && !displayMachine && (
             <>
               {!displayItem && (
                 <div className="space-y-1">

@@ -1,7 +1,7 @@
 
 import React, { useState } from 'react';
 import { Machine, MachineStatus, TeamMember, FabLabLocation } from '../types';
-import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus } from 'lucide-react';
+import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus, QrCode } from 'lucide-react';
 
 interface MachineListProps {
   machines: Machine[];
@@ -9,6 +9,7 @@ interface MachineListProps {
   onDeleteMachine: (id: string) => void;
   onRequestMaintenance: (machineId: string) => void;
   onEditMachine?: (machine: Machine) => void;
+  onShowQR?: (machine: Machine) => void;
   currentUser: TeamMember;
 }
 
@@ -31,7 +32,7 @@ const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
 };
 
 const MachineList: React.FC<MachineListProps> = ({
-  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, currentUser
+  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, onShowQR, currentUser
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -203,6 +204,13 @@ const MachineList: React.FC<MachineListProps> = ({
                 className="flex-1 py-2 px-3 bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 shadow-sm"
               >
                 <PenTool className="w-4 h-4" /> Maintenance
+              </button>
+              <button
+                onClick={() => onShowQR?.(machine)}
+                className="p-2 bg-white text-slate-400 hover:text-violet-600 hover:bg-violet-50 border border-slate-200 rounded-lg transition-colors shadow-sm"
+                title="Afficher le QR code"
+              >
+                <QrCode className="w-4 h-4" />
               </button>
               {currentUser.canManageStock && (
                 <button

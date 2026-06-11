@@ -18,6 +18,7 @@ import LoanPanel from './components/LoanPanel';
 import ReservationPanel from './components/ReservationPanel';
 import OrderPanel from './components/OrderPanel';
 import QRModal from './components/QRModal';
+import ScannerView from './components/ScannerView';
 import { InventoryItem, StockMovementType, StockHistoryEntry, TeamMember, Machine, MaintenanceTicket, MachineStatus, LoanRecord, Reservation, ReservationStatus } from './types';
 import {
   byRole, findByName, BROADCAST_ROLES,
@@ -56,6 +57,7 @@ const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<TeamMember | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [qrItem, setQrItem] = useState<InventoryItem | null>(null);
+  const [qrMachine, setQrMachine] = useState<Machine | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Gestion de l'authentification
@@ -241,8 +243,14 @@ const App: React.FC = () => {
     setLoans(loans.map(l => l.id === id ? { ...l, returnedAt: new Date().toISOString() } : l));
 
   // Reservations
-  const handleAddReservation = (r: Omit<Reservation, 'id'>) =>
+  const handleAddReservation = (r: Omit<Reservation, 'id'>) => {
     setReservations([{ ...r, id: 'r' + Date.now() }, ...reservations]);
+    if (r.status === 'Confirmée') {
+      const broadcastRecipients = byRole(teamMembers, BROADCAST_ROLES)
+        .filter(m => m.id !== currentUser?.id);
+      notifyReservationCreated(broadcastRecipients, r.reservedBy, r.machineName, r.dateStart, r.dateEnd, settings);
+    }
+  };
   const handleUpdateReservationStatus = (id: string, status: ReservationStatus) => {
     const reservation = reservations.find(r => r.id === id);
     setReservations(reservations.map(r => r.id === id ? { ...r, status } : r));
@@ -343,6 +351,7 @@ const App: React.FC = () => {
                   {currentView === 'orders' && 'Bon de Commande'}
                   {currentView === 'machines' && 'Équipements'}
                   {currentView === 'maintenance' && 'Maintenance'}
+                  {currentView === 'scanner' && 'Scanner QR'}
                   {currentView === 'team' && 'Équipe SII'}
                   {currentView === 'assistant' && 'FabAssistant IA'}
               </h1>
@@ -361,9 +370,10 @@ const App: React.FC = () => {
             {currentView === 'loans' && <LoanPanel loans={loans} items={items} members={teamMembers} currentUser={currentUser} onAddLoan={handleAddLoan} onReturnLoan={handleReturnLoan} />}
             {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} />}
             {currentView === 'orders' && <OrderPanel items={items} />}
-            {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} currentUser={currentUser} />}
+            {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} onShowQR={setQrMachine} currentUser={currentUser} />}
             {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}
             {currentView === 'team' && <TeamList members={teamMembers} onAddMember={handleAddMember} onUpdateMember={handleUpdateMember} onDeleteMember={handleDeleteMember} onEditMember={setEditingMember} currentUser={currentUser} settings={settings} supabase={supabase} />}
+            {currentView === 'scanner' && <ScannerView items={items} machines={machines} onNavigate={setCurrentView} />}
             {currentView === 'assistant' && <AIAssistant inventory={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} supabase={supabase!} messages={chatMessages} onMessagesChange={setChatMessages} />}
         </div>
       </main>
@@ -375,6 +385,7 @@ const App: React.FC = () => {
       <ConfirmModal isOpen={confirmModal.isOpen} title={confirmModal.title} message={confirmModal.message} onConfirm={confirmModal.onConfirm} onClose={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))} isDestructive={confirmModal.isDestructive} />
       <SettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} settings={settings} onSave={updateSettings} onUpload={async () => {}} onDownload={async () => {}} />
       <QRModal isOpen={!!qrItem} onClose={() => setQrItem(null)} items={items} displayItem={qrItem} />
+      <QRModal isOpen={!!qrMachine} onClose={() => setQrMachine(null)} items={[]} displayMachine={qrMachine} />
     </div>
   );
 };

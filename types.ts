@@ -70,6 +70,7 @@ export interface Machine {
   location: string;
   image?: string;
   images?: string[];
+  technicalSheetUrl?: string;
   notes?: string;
 }
 
@@ -118,7 +119,7 @@ export interface LoanRecord {
   managedBy: string;
 }
 
-export type ReservationStatus = 'Confirmée' | 'En attente' | 'Annulée' | 'Terminée';
+export type ReservationStatus = 'Confirmée' | 'En attente' | 'Annulée' | 'Terminée' | 'En cours';
 
 export interface Reservation {
   id: string;

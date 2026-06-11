@@ -23,6 +23,7 @@
     "@supabase/supabase-js": "^2.39.3",
     "@types/qrcode": "^1.5.6",
     "lucide-react": "^0.560.0",
+    "playwright": "^1.60.0",
     "qrcode": "^1.5.4",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

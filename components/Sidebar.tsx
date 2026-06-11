@@ -2,7 +2,7 @@
 import React from 'react';
 import {
   LayoutDashboard, Package, Bot, Users, Settings,
-  Cpu, Wrench, LogOut, BookOpen, CalendarClock, ShoppingCart, X,
+  Cpu, Wrench, LogOut, BookOpen, CalendarClock, ShoppingCart, X, ScanLine,
 } from 'lucide-react';
 import { TeamMember } from '../types';
 
@@ -37,6 +37,7 @@ const NAV_GROUPS = [
   {
     label: '',
     items: [
+      { id: 'scanner',      label: 'Scanner QR',        icon: ScanLine },
       { id: 'team',         label: 'Équipe',            icon: Users },
       { id: 'assistant',    label: 'Assistant IA',      icon: Bot },
     ],
