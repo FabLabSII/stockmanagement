@@ -189,18 +189,20 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd, sup
               </div>
             </div>
 
-            <div className="flex items-center gap-2 pt-2">
+            <label className={`flex items-center gap-3 px-4 py-3 rounded-lg border cursor-pointer transition-colors ${formData.isOpened ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200 hover:border-amber-200'}`}>
               <input
                 type="checkbox"
                 id="isOpened"
                 checked={formData.isOpened}
                 onChange={(e) => setFormData({...formData, isOpened: e.target.checked})}
-                className="w-4 h-4 rounded border-slate-300 text-amber-500 focus:ring-amber-400"
+                className="w-4 h-4 rounded border-slate-300 accent-amber-500"
               />
-              <label htmlFor="isOpened" className="text-sm font-medium text-slate-700">
-                Consommable entamé <span className="text-amber-600">(déjà ouvert / en cours d'utilisation)</span>
-              </label>
-            </div>
+              <div>
+                <span className="text-sm font-medium text-slate-700">Consommable entamé</span>
+                <span className="text-xs text-slate-500 ml-2">Déjà ouvert ou en cours d'utilisation</span>
+              </div>
+              {formData.isOpened && <span className="ml-auto px-2 py-0.5 bg-amber-100 text-amber-700 text-xs rounded-full border border-amber-200 font-medium">Entamé</span>}
+            </label>
 
             <div className="pt-4 flex justify-end gap-3">
               <button type="button" onClick={onClose} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors font-medium">
