@@ -11,10 +11,11 @@ interface InventoryListProps {
   onViewHistory: (item: InventoryItem) => void;
   onEditItem?: (item: InventoryItem) => void;
   onShowQR?: (item: InventoryItem) => void;
+  onToggleOpened?: (id: string) => void;
   currentUser: TeamMember;
 }
 
-const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, onDeleteItem, onViewHistory, onEditItem, onShowQR, currentUser }) => {
+const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, onDeleteItem, onViewHistory, onEditItem, onShowQR, onToggleOpened, currentUser }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All');
   const [pendingUpdate, setPendingUpdate] = useState<{ itemId: string; delta: number } | null>(null);
@@ -176,6 +177,15 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                     >
                       <div className="font-medium text-slate-900 flex items-center gap-2 group-hover:text-indigo-600 transition-colors">
                         {item.name}
+                        {item.isOpened && (
+                          <span
+                            onClick={(e) => { e.stopPropagation(); if (canManage) onToggleOpened?.(item.id); }}
+                            className={`px-1.5 py-0.5 bg-amber-100 text-amber-700 text-xs rounded-full border border-amber-200 ${canManage ? 'cursor-pointer hover:bg-amber-200' : ''}`}
+                            title={canManage ? 'Cliquer pour marquer comme non entamé' : 'Consommable entamé'}
+                          >
+                            Entamé
+                          </span>
+                        )}
                         {canManage && <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-50" />}
                       </div>
                       <div className="text-xs text-slate-500 truncate max-w-[200px]">{item.description}</div>

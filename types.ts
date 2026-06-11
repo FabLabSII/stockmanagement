@@ -49,6 +49,7 @@ export interface InventoryItem {
   location: string;
   lastUpdated: string;
   pricePerUnit?: number;
+  isOpened?: boolean;
   history: StockHistoryEntry[];
 }
 

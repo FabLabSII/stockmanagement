@@ -23,7 +23,8 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd, sup
     quantity: 1,
     minQuantity: 5,
     location: FabLabLocation.RESERVE as string,
-    pricePerUnit: 0
+    pricePerUnit: 0,
+    isOpened: false,
   });
 
   if (!isOpen) return null;
@@ -42,7 +43,8 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd, sup
           quantity: result.suggestedQuantity || 1,
           minQuantity: result.suggestedMinQuantity || 5,
           location: result.locationSuggestion || FabLabLocation.RESERVE,
-          pricePerUnit: result.estimatedPrice || 0
+          pricePerUnit: result.estimatedPrice || 0,
+          isOpened: false,
         });
       }
     } catch (error) {
@@ -64,7 +66,8 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd, sup
         quantity: 1,
         minQuantity: 5,
         location: FabLabLocation.RESERVE,
-        pricePerUnit: 0
+        pricePerUnit: 0,
+        isOpened: false,
     });
     setSmartInput('');
   };
@@ -184,6 +187,19 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd, sup
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <input
+                type="checkbox"
+                id="isOpened"
+                checked={formData.isOpened}
+                onChange={(e) => setFormData({...formData, isOpened: e.target.checked})}
+                className="w-4 h-4 rounded border-slate-300 text-amber-500 focus:ring-amber-400"
+              />
+              <label htmlFor="isOpened" className="text-sm font-medium text-slate-700">
+                Consommable entamé <span className="text-amber-600">(déjà ouvert / en cours d'utilisation)</span>
+              </label>
             </div>
 
             <div className="pt-4 flex justify-end gap-3">
