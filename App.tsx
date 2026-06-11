@@ -158,11 +158,8 @@ const App: React.FC = () => {
         const newQuantity = Math.max(0, item.quantity + delta);
         if (newQuantity === item.quantity) return item;
         const historyEntry = createHistoryEntry(delta > 0 ? StockMovementType.ADDITION : StockMovementType.REMOVAL, delta, newQuantity, currentUser.name, project);
-        const admins = byRole(teamMembers, ['Admin']);
+        const notifRecipients = byRole(teamMembers, ['Admin', 'Membre', 'Stagiaire']);
         const actorIsAdmin = currentUser.role === 'Admin';
-        const notifRecipients = actorIsAdmin
-          ? admins
-          : [...admins, currentUser].filter((m, i, arr) => arr.findIndex(x => x.id === m.id) === i);
         const actor = actorIsAdmin ? undefined : currentUser.name;
 
         if (delta > 0 && item.quantity <= item.minQuantity && newQuantity > item.minQuantity) {
