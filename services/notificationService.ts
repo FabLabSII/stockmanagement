@@ -4,6 +4,8 @@ import { TeamMember, AppSettings } from '../types';
 
 const APP_URL = 'https://fablabsii.web.app';
 
+export const BROADCAST_ROLES: Array<'Admin' | 'Membre' | 'Stagiaire'> = ['Admin', 'Membre', 'Stagiaire'];
+
 interface NotificationPayload {
   subject: string;
   message: string;
@@ -146,7 +148,15 @@ export const notifyReservationCreated = (
 ) => sendNotification(recipients, {
   subject: `📅 Nouvelle réservation — ${machineName}`,
   message: `${reservedBy} a réservé la machine "${machineName}".`,
-  details: `Machine  : ${machineName}\nRéservé par : ${reservedBy}\nDébut    : ${fmt(dateStart)}\nFin      : ${fmt(dateEnd)}`,
+  details: `Machine      : ${machineName}\nRéservé par  : ${reservedBy}\nDébut        : ${fmt(dateStart)}\nFin          : ${fmt(dateEnd)}`,
+}, settings);
+
+export const notifyReservationEnded = (
+  member: TeamMember, machineName: string, settings?: AppSettings
+) => sendNotification([member], {
+  subject: `🏁 Réservation terminée — ${machineName}`,
+  message: `Votre réservation sur la machine "${machineName}" est maintenant terminée.`,
+  details: `Machine : ${machineName}\nStatut  : Terminée`,
 }, settings);
 
 export const notifyLoanDueTomorrow = (

@@ -20,8 +20,8 @@ import OrderPanel from './components/OrderPanel';
 import QRModal from './components/QRModal';
 import { InventoryItem, StockMovementType, StockHistoryEntry, TeamMember, Machine, MaintenanceTicket, MachineStatus, LoanRecord, Reservation, ReservationStatus } from './types';
 import {
-  byRole, findByName,
-  notifyReservationConfirmed, notifyReservationCancelled, notifyReservationCreated,
+  byRole, findByName, BROADCAST_ROLES,
+  notifyReservationConfirmed, notifyReservationCancelled, notifyReservationCreated, notifyReservationEnded,
   notifyMachineMaintenance, notifyMachineRestored,
   notifyTicketAssigned, notifyTicketClosed,
   notifyStockRestored, notifyLowStock,
@@ -158,9 +158,8 @@ const App: React.FC = () => {
         const newQuantity = Math.max(0, item.quantity + delta);
         if (newQuantity === item.quantity) return item;
         const historyEntry = createHistoryEntry(delta > 0 ? StockMovementType.ADDITION : StockMovementType.REMOVAL, delta, newQuantity, currentUser.name, project);
-        const notifRecipients = byRole(teamMembers, ['Admin', 'Membre', 'Stagiaire']);
-        const actorIsAdmin = currentUser.role === 'Admin';
-        const actor = actorIsAdmin ? undefined : currentUser.name;
+        const notifRecipients = byRole(teamMembers, BROADCAST_ROLES).filter(m => m.id !== currentUser.id);
+        const actor = currentUser.name;
 
         if (delta > 0 && item.quantity <= item.minQuantity && newQuantity > item.minQuantity) {
           notifyStockRestored(notifRecipients, item.name, newQuantity, settings, actor);
@@ -199,7 +198,7 @@ const App: React.FC = () => {
       setMaintenanceTickets([{ ...t, id: 'mt' + Date.now(), dateCreated: new Date().toISOString(), status: 'Open' }, ...maintenanceTickets]);
       setMachines(machines.map(m => m.id === t.machineId ? { ...m, status: MachineStatus.MAINTENANCE_REQ } : m));
       // Notifier tous les membres + stagiaires qu'une machine est en maintenance
-      notifyMachineMaintenance(byRole(teamMembers, ['Admin', 'Membre', 'Stagiaire']), t.machineName, t.description, settings);
+      notifyMachineMaintenance(byRole(teamMembers, BROADCAST_ROLES), t.machineName, t.description, settings);
       // Notifier le membre assigné
       if (t.assignedToId) {
         const assignee = teamMembers.find(m => m.id === t.assignedToId);
@@ -214,7 +213,7 @@ const App: React.FC = () => {
           if (ticket) {
             setMachines(machines.map(m => m.id === ticket.machineId ? { ...m, status: MachineStatus.OPERATIONAL } : m));
             // Notifier admins + membres que la machine est de retour
-            notifyMachineRestored(byRole(teamMembers, ['Admin', 'Membre', 'Stagiaire']), ticket.machineName, settings);
+            notifyMachineRestored(byRole(teamMembers, BROADCAST_ROLES), ticket.machineName, settings);
             notifyTicketClosed(byRole(teamMembers, ['Admin']), ticket.machineName, updates.performedBy || '', updates.notes || '', settings);
           }
       }
@@ -246,13 +245,19 @@ const App: React.FC = () => {
     setReservations(reservations.map(r => r.id === id ? { ...r, status } : r));
     if (reservation) {
       const member = findByName(teamMembers, reservation.reservedBy);
-      if (member) {
-        if (status === 'Confirmée') {
-          notifyReservationConfirmed(member, reservation.machineName, reservation.dateStart, reservation.dateEnd, settings);
-          notifyReservationCreated(byRole(teamMembers, ['Admin', 'Membre', 'Stagiaire']).filter(m => m.id !== member.id), reservation.reservedBy, reservation.machineName, reservation.dateStart, reservation.dateEnd, settings);
-        }
-        if (status === 'Annulée')
-          notifyReservationCancelled(member, reservation.machineName, reservation.dateStart, settings);
+      // Destinataires broadcast : tous sauf l'acteur courant et le réservant (s'il est dans l'équipe)
+      const broadcastRecipients = byRole(teamMembers, BROADCAST_ROLES)
+        .filter(m => m.id !== currentUser?.id && m.id !== member?.id);
+
+      if (status === 'Confirmée') {
+        if (member) notifyReservationConfirmed(member, reservation.machineName, reservation.dateStart, reservation.dateEnd, settings);
+        notifyReservationCreated(broadcastRecipients, reservation.reservedBy, reservation.machineName, reservation.dateStart, reservation.dateEnd, settings);
+      }
+      if (status === 'Annulée') {
+        if (member) notifyReservationCancelled(member, reservation.machineName, reservation.dateStart, settings);
+      }
+      if (status === 'Terminée') {
+        if (member) notifyReservationEnded(member, reservation.machineName, settings);
       }
     }
   };
