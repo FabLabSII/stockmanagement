@@ -73,7 +73,8 @@ const MachineList: React.FC<MachineListProps> = ({
       status:       newMachine.status || MachineStatus.OPERATIONAL,
       location:     newMachine.location || FabLabLocation.TLE,
       serialNumber: newMachine.serialNumber,
-      image:        newMachine.image,
+      image:        newMachine.images?.[0] ?? newMachine.image,
+      images:       newMachine.images,
       notes:        newMachine.notes,
     });
     setIsModalOpen(false);
@@ -126,9 +127,14 @@ const MachineList: React.FC<MachineListProps> = ({
             className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden hover:shadow-md transition-shadow flex flex-col group">
 
             {/* Photo ou en-tête couleur */}
-            {machine.image ? (
+            {(machine.images?.[0] || machine.image) ? (
               <div className="relative h-40 bg-slate-100 overflow-hidden">
-                <img src={machine.image} alt={machine.name} className="w-full h-full object-cover" />
+                <img src={machine.images?.[0] || machine.image} alt={machine.name} className="w-full h-full object-cover" />
+                {(machine.images?.length ?? 0) > 1 && (
+                  <span className="absolute bottom-2 left-2 px-1.5 py-0.5 bg-black/50 text-white text-xs rounded-full backdrop-blur-sm">
+                    +{machine.images!.length - 1} photo{machine.images!.length > 2 ? 's' : ''}
+                  </span>
+                )}
                 {/* Overlay : statut + édition */}
                 <div className="absolute top-2 right-2 flex items-center gap-1.5">
                   <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border backdrop-blur-sm bg-white/90 ${getStatusColor(machine.status)}`}>
@@ -274,30 +280,46 @@ const MachineList: React.FC<MachineListProps> = ({
                   placeholder="Caractéristiques, instructions, fournisseur..." />
               </div>
 
-              {/* Photo */}
+              {/* Photos */}
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-2">
-                  <ImagePlus className="w-4 h-4 text-slate-400" /> Photo (optionnel)
+                  <ImagePlus className="w-4 h-4 text-slate-400" /> Photos (optionnel)
                 </label>
                 <input
                   type="file"
                   accept="image/*"
+                  multiple
                   onChange={e => {
-                    const file = e.target.files?.[0];
-                    if (file) resizeImage(file, dataUrl => setNewMachine({ ...newMachine, image: dataUrl }));
+                    const files = Array.from(e.target.files || []);
+                    const existing = newMachine.images || (newMachine.image ? [newMachine.image] : []);
+                    let collected = [...existing];
+                    files.forEach(file => {
+                      resizeImage(file, dataUrl => {
+                        collected = [...collected, dataUrl];
+                        setNewMachine(prev => ({ ...prev, images: collected, image: collected[0] }));
+                      });
+                    });
+                    e.target.value = '';
                   }}
                   className="w-full text-sm text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
                 />
-                {newMachine.image && (
-                  <div className="mt-2 relative inline-block">
-                    <img src={newMachine.image} alt="Aperçu" className="h-24 rounded-lg object-cover border border-slate-200" />
-                    <button type="button"
-                      onClick={() => setNewMachine({ ...newMachine, image: undefined })}
-                      className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-rose-500 text-white rounded-full flex items-center justify-center hover:bg-rose-600">
-                      <X className="w-3 h-3" />
-                    </button>
+                {(newMachine.images?.length || newMachine.image) ? (
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {(newMachine.images || [newMachine.image!]).map((src, idx) => (
+                      <div key={idx} className="relative">
+                        <img src={src} alt={`Aperçu ${idx + 1}`} className="h-20 w-20 rounded-lg object-cover border border-slate-200" />
+                        <button type="button"
+                          onClick={() => {
+                            const next = (newMachine.images || [newMachine.image!]).filter((_, i) => i !== idx);
+                            setNewMachine(prev => ({ ...prev, images: next, image: next[0] }));
+                          }}
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-rose-500 text-white rounded-full flex items-center justify-center hover:bg-rose-600">
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                )}
+                ) : null}
               </div>
 
               <div className="pt-4 flex justify-end gap-3 border-t border-slate-100">

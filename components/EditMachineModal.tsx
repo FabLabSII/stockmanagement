@@ -115,27 +115,51 @@ const EditMachineModal: React.FC<EditMachineModalProps> = ({ isOpen, machine, on
               placeholder="Caractéristiques, instructions, fournisseur..." />
           </div>
 
-          {/* Photo */}
+          {/* Photos */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-2">
-              <ImagePlus className="w-4 h-4 text-slate-400" /> Photo
+            <label className="block text-sm font-medium text-slate-700 mb-2 flex items-center gap-2">
+              <ImagePlus className="w-4 h-4 text-slate-400" /> Photos
             </label>
-            {formData.image && (
-              <div className="mb-2 relative inline-block">
-                <img src={formData.image} alt="Photo actuelle" className="h-28 rounded-lg object-cover border border-slate-200" />
-                <button type="button"
-                  onClick={() => setFormData({ ...formData, image: undefined })}
-                  className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-rose-500 text-white rounded-full flex items-center justify-center hover:bg-rose-600">
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
-            )}
+            {/* Galerie existante */}
+            {(() => {
+              const allImages = formData.images?.length
+                ? formData.images
+                : formData.image ? [formData.image] : [];
+              return allImages.length > 0 ? (
+                <div className="flex flex-wrap gap-2 mb-3">
+                  {allImages.map((src, idx) => (
+                    <div key={idx} className="relative">
+                      <img src={src} alt={`Photo ${idx + 1}`} className="h-24 w-24 rounded-lg object-cover border border-slate-200" />
+                      <button type="button"
+                        onClick={() => {
+                          const next = allImages.filter((_, i) => i !== idx);
+                          setFormData({ ...formData, images: next, image: next[0] });
+                        }}
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-rose-500 text-white rounded-full flex items-center justify-center hover:bg-rose-600">
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null;
+            })()}
             <input
               type="file"
               accept="image/*"
+              multiple
               onChange={e => {
-                const file = e.target.files?.[0];
-                if (file) resizeImage(file, dataUrl => setFormData({ ...formData, image: dataUrl }));
+                const files = Array.from(e.target.files || []);
+                const existing = formData.images?.length
+                  ? formData.images
+                  : formData.image ? [formData.image] : [];
+                let collected: string[] = [...existing];
+                files.forEach(file => {
+                  resizeImage(file, dataUrl => {
+                    collected = [...collected, dataUrl];
+                    setFormData(prev => ({ ...prev, images: collected, image: collected[0] }));
+                  });
+                });
+                e.target.value = '';
               }}
               className="w-full text-sm text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
             />

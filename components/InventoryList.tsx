@@ -81,7 +81,14 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
       {/* Header & Filters */}
       <div className="p-6 border-b border-slate-100">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <h2 className="text-xl font-bold text-slate-800">Inventaire</h2>
+          <div>
+            <h2 className="text-xl font-bold text-slate-800">Inventaire</h2>
+            <p className="text-sm text-slate-500 mt-0.5">
+              {filteredItems.length} article{filteredItems.length > 1 ? 's' : ''}
+              {' · '}
+              {filteredItems.reduce((s, i) => s + i.quantity, 0)} unité{filteredItems.reduce((s, i) => s + i.quantity, 0) > 1 ? 's' : ''} en stock
+            </p>
+          </div>
 
           <div className="flex flex-col sm:flex-row gap-3">
             {/* CSV */}

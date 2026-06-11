@@ -69,6 +69,7 @@ export interface Machine {
   status: MachineStatus;
   location: string;
   image?: string;
+  images?: string[];
   notes?: string;
 }
 
