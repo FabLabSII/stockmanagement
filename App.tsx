@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import UpdateBanner from './components/UpdateBanner';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
 import InventoryList from './components/InventoryList';
@@ -386,6 +387,7 @@ const App: React.FC = () => {
       <SettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} settings={settings} onSave={updateSettings} onUpload={async () => {}} onDownload={async () => {}} />
       <QRModal isOpen={!!qrItem} onClose={() => setQrItem(null)} items={items} displayItem={qrItem} />
       <QRModal isOpen={!!qrMachine} onClose={() => setQrMachine(null)} items={[]} displayMachine={qrMachine} />
+      <UpdateBanner />
     </div>
   );
 };
