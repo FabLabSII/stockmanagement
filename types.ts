@@ -72,6 +72,7 @@ export interface Machine {
   images?: string[];
   technicalSheetUrl?: string;
   notes?: string;
+  usageGuide?: string;
 }
 
 export enum MaintenanceType {

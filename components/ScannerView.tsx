@@ -1,7 +1,8 @@
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { InventoryItem, Machine } from '../types';
-import { Camera, Search, ScanLine, X, Package, Cpu, ExternalLink } from 'lucide-react';
+import { Camera, Search, ScanLine, X, Package, Cpu, ExternalLink, BookOpen } from 'lucide-react';
+import MachineDetailModal from './MachineDetailModal';
 
 interface ScannerViewProps {
   items: InventoryItem[];
@@ -20,6 +21,7 @@ const ScannerView: React.FC<ScannerViewProps> = ({ items, machines, onNavigate }
   const [hit, setHit] = useState<ScanHit | null>(null);
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [detailMachine, setDetailMachine] = useState<Machine | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const animFrameRef = useRef<number>(0);
@@ -95,6 +97,7 @@ const ScannerView: React.FC<ScannerViewProps> = ({ items, machines, onNavigate }
   };
 
   return (
+    <>
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col h-full max-w-lg mx-auto">
       <div className="p-6 border-b border-slate-100">
         <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
@@ -163,9 +166,9 @@ const ScannerView: React.FC<ScannerViewProps> = ({ items, machines, onNavigate }
                 <p className="text-sm text-slate-500">{hit.data.model} · {hit.data.location}</p>
                 <p className="text-sm text-slate-600">Statut : {hit.data.status}</p>
                 <div className="flex gap-2 mt-2 flex-wrap">
-                  <button onClick={() => { onNavigate('machines'); setHit(null); }}
-                    className="px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700">
-                    Voir les machines →
+                  <button onClick={() => setDetailMachine(hit.data as Machine)}
+                    className="flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700">
+                    <BookOpen className="w-3.5 h-3.5" /> Voir la fiche →
                   </button>
                   {hit.data.technicalSheetUrl && (
                     <a href={hit.data.technicalSheetUrl} target="_blank" rel="noreferrer"
@@ -216,6 +219,13 @@ const ScannerView: React.FC<ScannerViewProps> = ({ items, machines, onNavigate }
         </div>
       </div>
     </div>
+
+    <MachineDetailModal
+      isOpen={!!detailMachine}
+      machine={detailMachine}
+      onClose={() => setDetailMachine(null)}
+    />
+    </>
   );
 };
 

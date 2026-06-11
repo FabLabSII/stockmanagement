@@ -116,6 +116,16 @@ const EditMachineModal: React.FC<EditMachineModalProps> = ({ isOpen, machine, on
           </div>
 
           <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Guide d'utilisation rapide</label>
+            <textarea rows={6}
+              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none resize-y text-sm"
+              value={formData.usageGuide || ''}
+              onChange={e => setFormData({ ...formData, usageGuide: e.target.value })}
+              placeholder={`Consommables : filament PLA 1.75mm, insérer par l'arrière...\nAvant de démarrer : vérifier le plateau, mettre de niveau...\nRéglages courants : température 200°C, vitesse 50mm/s...\nAprès utilisation : nettoyer la buse, retirer la pièce...`} />
+            <p className="text-xs text-slate-400 mt-1">Visible par tous les utilisateurs via le QR code de la machine.</p>
+          </div>
+
+          <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Fiche technique / URL</label>
             <input type="url"
               className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm"

@@ -1,7 +1,8 @@
 
 import React, { useState } from 'react';
 import { Machine, MachineStatus, TeamMember, FabLabLocation } from '../types';
-import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus, QrCode } from 'lucide-react';
+import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus, QrCode, BookOpen } from 'lucide-react';
+import MachineDetailModal from './MachineDetailModal';
 
 interface MachineListProps {
   machines: Machine[];
@@ -36,6 +37,7 @@ const MachineList: React.FC<MachineListProps> = ({
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [detailMachine, setDetailMachine] = useState<Machine | null>(null);
   const [newMachine, setNewMachine] = useState<Partial<Machine>>({
     status: MachineStatus.OPERATIONAL,
     location: FabLabLocation.TLE,
@@ -200,10 +202,17 @@ const MachineList: React.FC<MachineListProps> = ({
             {/* Pied */}
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex gap-2">
               <button
-                onClick={() => onRequestMaintenance(machine.id)}
-                className="flex-1 py-2 px-3 bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 shadow-sm"
+                onClick={() => setDetailMachine(machine)}
+                className="flex-1 py-2 px-3 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 shadow-sm"
               >
-                <PenTool className="w-4 h-4" /> Maintenance
+                <BookOpen className="w-4 h-4" /> Détails
+              </button>
+              <button
+                onClick={() => onRequestMaintenance(machine.id)}
+                className="p-2 bg-white text-slate-400 hover:text-amber-600 hover:bg-amber-50 border border-slate-200 rounded-lg transition-colors shadow-sm"
+                title="Signaler une maintenance"
+              >
+                <PenTool className="w-4 h-4" />
               </button>
               <button
                 onClick={() => onShowQR?.(machine)}
@@ -224,6 +233,8 @@ const MachineList: React.FC<MachineListProps> = ({
           </div>
         ))}
       </div>
+
+      <MachineDetailModal isOpen={!!detailMachine} machine={detailMachine} onClose={() => setDetailMachine(null)} />
 
       {/* Modal Ajouter machine */}
       {isModalOpen && (
