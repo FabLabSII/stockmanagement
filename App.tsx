@@ -21,7 +21,7 @@ import QRModal from './components/QRModal';
 import { InventoryItem, StockMovementType, StockHistoryEntry, TeamMember, Machine, MaintenanceTicket, MachineStatus, LoanRecord, Reservation, ReservationStatus } from './types';
 import {
   byRole, findByName,
-  notifyReservationConfirmed, notifyReservationCancelled,
+  notifyReservationConfirmed, notifyReservationCancelled, notifyReservationCreated,
   notifyMachineMaintenance, notifyMachineRestored,
   notifyTicketAssigned, notifyTicketClosed,
   notifyStockRestored, notifyLowStock,
@@ -247,8 +247,10 @@ const App: React.FC = () => {
     if (reservation) {
       const member = findByName(teamMembers, reservation.reservedBy);
       if (member) {
-        if (status === 'Confirmée')
+        if (status === 'Confirmée') {
           notifyReservationConfirmed(member, reservation.machineName, reservation.dateStart, reservation.dateEnd, settings);
+          notifyReservationCreated(byRole(teamMembers, ['Admin', 'Membre', 'Stagiaire']).filter(m => m.id !== member.id), reservation.reservedBy, reservation.machineName, reservation.dateStart, reservation.dateEnd, settings);
+        }
         if (status === 'Annulée')
           notifyReservationCancelled(member, reservation.machineName, reservation.dateStart, settings);
       }

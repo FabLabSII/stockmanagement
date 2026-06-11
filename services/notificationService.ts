@@ -141,6 +141,14 @@ export const notifyLoanOverdue = (
   details: `Article       : ${itemName}\nEmprunteur    : ${borrowerName}\nRetour prévu  : ${fmtDate(expectedReturn)}\n\nVeuillez contacter l'emprunteur.`,
 }, settings);
 
+export const notifyReservationCreated = (
+  recipients: TeamMember[], reservedBy: string, machineName: string, dateStart: string, dateEnd: string, settings?: AppSettings
+) => sendNotification(recipients, {
+  subject: `📅 Nouvelle réservation — ${machineName}`,
+  message: `${reservedBy} a réservé la machine "${machineName}".`,
+  details: `Machine  : ${machineName}\nRéservé par : ${reservedBy}\nDébut    : ${fmt(dateStart)}\nFin      : ${fmt(dateEnd)}`,
+}, settings);
+
 export const notifyLoanDueTomorrow = (
   admins: TeamMember[], borrowerName: string, itemName: string, expectedReturn: string, settings?: AppSettings
 ) => sendNotification(admins, {
