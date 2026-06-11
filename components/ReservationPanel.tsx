@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Reservation, Machine, TeamMember, ReservationStatus } from '../types';
-import { CalendarClock, Plus, CheckCircle, XCircle, AlertTriangle, ChevronLeft, ChevronRight, List } from 'lucide-react';
+import { CalendarClock, Plus, CheckCircle, XCircle, AlertTriangle, ChevronLeft, ChevronRight, List, Archive } from 'lucide-react';
 
 interface ReservationPanelProps {
   reservations: Reservation[];
@@ -368,8 +368,8 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
                             {r.status === 'Confirmée' && (
                               <>
                                 <button onClick={() => onUpdateReservationStatus(r.id, 'Terminée')}
-                                  className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="Marquer terminée">
-                                  <CheckCircle className="w-4 h-4" />
+                                  className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors" title="Marquer terminée (archiver)">
+                                  <Archive className="w-4 h-4" />
                                 </button>
                                 <button onClick={() => onUpdateReservationStatus(r.id, 'Annulée')}
                                   className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors" title="Annuler">
