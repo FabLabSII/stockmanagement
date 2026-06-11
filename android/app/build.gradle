@@ -21,12 +21,12 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
-        debug {
-            applicationVariants.all { variant ->
-                variant.outputs.all {
-                    outputFileName = "FabStock-SII-v${defaultConfig.versionName}.apk"
-                }
-            }
+        debug {}
+    }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all {
+            outputFileName = "FabStock-SII-v${defaultConfig.versionName}-${variant.buildType.name}.apk"
         }
     }
 }
