@@ -135,19 +135,38 @@ Il n'est pas utilisé pour les invitations (rôle exclusif de Supabase/Resend).
 **Public Key** : `VTJa45hwHqbpC-3Uc`
 **Dashboard** : `https://dashboard.emailjs.com`
 
-Événements couverts :
+**Expéditeur affiché** : `FabStock SII` (champ `from_name` du template)
+**Adresse d'envoi réelle** : celle du compte Gmail connecté au service EmailJS
+**Reply-to** : adresse fixe configurée dans le template EmailJS
 
-| Événement                  | Destinataires                              |
-|----------------------------|--------------------------------------------|
-| Stock faible               | Admins (+ Membre acteur si non-Admin)      |
-| Stock reconstitué          | Admins (+ Membre acteur si non-Admin)      |
-| Ticket de maintenance créé | Admins                                     |
-| Prêt arrivant à échéance   | Admins + emprunteur                        |
-| Réservation créée          | Admins + réservant                         |
-| Rappel J-1 prêt            | Emprunteur                                 |
+### Règle générale des destinataires
 
-> Lorsqu'un Membre effectue un mouvement de stock, les Admins reçoivent le même email
-> avec la mention "Réalisé par : [prénom nom]".
+La constante `BROADCAST_ROLES = ['Admin', 'Membre', 'Stagiaire']` définit l'audience
+collective. Les **Élèves** ne reçoivent jamais de notifications automatiques.
+
+### Tableau complet des événements
+
+| Événement | Destinataires | Notes |
+|---|---|---|
+| **Stock faible** (franchissement seuil bas) | Admins + Membres + Stagiaires | L'opérateur est exclu (ne se notifie pas lui-même). "Réalisé par : [nom]" toujours présent. |
+| **Stock reconstitué** (franchissement seuil haut) | Admins + Membres + Stagiaires | Idem |
+| **Machine en maintenance** | Admins + Membres + Stagiaires | Déclenché à la création du ticket |
+| **Machine remise en service** | Admins + Membres + Stagiaires | Déclenché à la clôture du ticket |
+| **Ticket maintenance assigné** | Personne assignée uniquement | |
+| **Ticket maintenance clôturé** | Admins uniquement | La remise en service notifie déjà tout le monde |
+| **Réservation confirmée** | Réservant (confirmation personnelle) + Admins/Membres/Stagiaires (broadcast) | Le réservant reçoit un mail dédié ; le reste de l'équipe reçoit la notif collective. L'admin confirmant est exclu du broadcast. Fonctionne même si le réservant est un nom libre ("autre"). |
+| **Réservation annulée** | Réservant uniquement | Uniquement si le réservant est un membre de l'équipe |
+| **Réservation terminée** | Réservant uniquement | Confirmation de fin de session |
+| **Prêt créé** | Emprunteur uniquement | |
+| **Prêt en retard** | Admins uniquement | |
+| **Rappel J-1 prêt** | Admins uniquement | Vérifié au démarrage de l'application |
+
+### Implémentation
+
+- Fichier : `services/notificationService.ts`
+- Chaque événement a sa propre fonction (`notifyLowStock`, `notifyMachineMaintenance`, etc.)
+- `sendNotification()` envoie en `Promise.allSettled` — silencieux en cas d'erreur réseau
+- Si les clés EmailJS ne sont pas configurées, toutes les notifications sont silencieusement ignorées
 
 **Note** : si EmailJS affiche une erreur 401 après changement de compte Gmail, utiliser
 "Reconnect" dans le dashboard EmailJS en étant préalablement connecté au bon compte Google
@@ -160,7 +179,7 @@ passe d'application Gmail.
 
 **Fournisseur** : Groq (`https://console.groq.com`)
 **Modèle** : `llama-3.3-70b-versatile`
-**Fichier client** : `services/geminiService.ts` (nom historique, contenu Groq)
+**Fichier client** : `services/groqService.ts`
 **Edge Function proxy** : `supabase/functions/groq-proxy/index.ts`
 **Clé API** : stockée comme secret Supabase (`GROQ_API_KEY`) — jamais dans le bundle JS
 
@@ -356,7 +375,7 @@ Login → "Mot de passe oublié ?" → email saisi
 | Gradle JAVA_COMPILER error | JRE seul, pas JDK | Pointer `JAVA_HOME` vers `/snap/android-studio/209/jbr` |
 | GitHub Actions échoue — Pages | GitHub Pages non activé ou dépôt privé | Activer Settings → Pages → GitHub Actions |
 | Gemini API quota 0 | Compte Google sans facturation / free tier verrouillé | Utiliser Groq (solution actuelle) |
-| `process.env.API_KEY` undefined | Nom de variable incorrect dans geminiService | Obsolète : la clé est désormais un secret Supabase, plus de `define` dans vite.config |
+| `process.env.API_KEY` undefined | Nom de variable incorrect dans groqService | Obsolète : la clé est désormais un secret Supabase, plus de `define` dans vite.config |
 
 ---
 

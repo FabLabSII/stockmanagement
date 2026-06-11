@@ -103,7 +103,7 @@ Les mêmes variables doivent être déclarées dans **GitHub → Settings → Se
 > `GROQ_API_KEY` n'est **pas** dans le `.env`. Elle est stockée comme secret Supabase et
 > injectée uniquement dans l'Edge Function `groq-proxy` (jamais dans le bundle JS).
 
-> EmailJS est utilisé uniquement pour les **notifications** (stock faible, maintenance, prêts, réservations). Les **invitations** passent exclusivement par Supabase Edge Functions.
+> EmailJS est utilisé uniquement pour les **notifications** (stock faible, maintenance, prêts, réservations). Les **invitations** passent exclusivement par Supabase Edge Functions. Voir `ECOSYSTEM.md §6` pour le tableau complet des événements et destinataires.
 
 ---
 
