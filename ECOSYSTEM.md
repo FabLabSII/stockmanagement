@@ -428,3 +428,4 @@ npx supabase@latest functions deploy invite-user --project-ref zroptqfkhmjljomho
 | `ANALYSE_FABLAB.md`  | Conformité fonctionnelle pour un FabLab de lycée              |
 | `ARCHITECTURE.svg`   | Schéma visuel de l'écosystème technique (ouvrir dans Chrome)  |
 | `ECOSYSTEM.md`       | Ce document — référence détaillée de l'environnement          |
+| `BAMBU_INTEGRATION.md` | Piste d'intégration MQTT Bambu Lab → FabStock (statut temps réel) |
