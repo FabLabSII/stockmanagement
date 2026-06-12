@@ -1,6 +1,6 @@
 # FabStock SII — Pistes d'amélioration
 
-> Document de réflexion — 2026-05-03
+> Document de réflexion — mis à jour le 2026-06-12
 
 ---
 
@@ -14,7 +14,25 @@ des dépendances npm.
 
 ---
 
-## 2. Temps réel — Supabase Realtime
+## ✅ 2. Fonctionnalités livrées en juin 2026
+
+**Implémentées le 2026-06-11/12.**
+
+- **Badge "Entamé"** : marqueur visuel amber sur les consommables partiellement utilisés, cliquable par les admins pour basculer l'état. Présent à l'ajout et à l'édition d'un article.
+- **Stats inventaire** : sous le titre "Inventaire", affichage dynamique du nombre d'articles et du total d'unités en stock.
+- **Multi-photos machines** : une machine peut désormais avoir plusieurs photos (galerie + suppression individuelle).
+- **QR codes machines** : chaque machine dispose d'un QR code généré depuis son ID ou son URL de fiche technique. Bouton dédié sur chaque carte.
+- **Scanner QR** : onglet "Scanner QR" dans la sidebar — caméra + BarcodeDetector, gère articles, machines et URLs. Fallback recherche manuelle.
+- **Fiche machine détaillée** (`MachineDetailModal`) : galerie photos, statut, emplacement, N° série, lien fiche technique, description, guide d'utilisation rapide (consommables, mise en route, réglages, après utilisation). Accessible depuis le scanner et depuis la liste machines (bouton "Détails").
+- **Guide d'utilisation** : nouveau champ dans "Modifier machine" — instructions structurées visibles par tous via le QR code.
+- **Statut "En cours"** sur les réservations (bouton PlayCircle bleu), icône Archive slate pour "Terminée".
+- **Notification admin** : un admin qui crée directement une réservation confirmée déclenche maintenant le broadcast email à l'équipe.
+- **Bannière mise à jour PWA** : quand une nouvelle version est disponible, une bannière indigo apparaît avec un bouton "Actualiser" — plus besoin de fermer tous les onglets.
+- **Permissions Android** : CAMERA, POST_NOTIFICATIONS, VIBRATE, RECEIVE_BOOT_COMPLETED ajoutées au manifest.
+
+---
+
+## 3. Temps réel — Supabase Realtime
 
 **Problème actuel** : les données sont rechargées à chaque action de l'utilisateur. Si deux personnes
 travaillent en parallèle, leurs vues ne se synchronisent pas sans rechargement manuel.
@@ -107,13 +125,14 @@ mises en file d'attente et synchronisées à la reconnexion.
 
 ## Récapitulatif
 
-| # | Amélioration              | Impact | Effort | Priorité suggérée |
-|---|---------------------------|--------|--------|-------------------|
-| 1 | Proxy Groq (sécurité)     | Élevé  | Faible | ⭐⭐⭐ Haute        |
-| 2 | Supabase Realtime         | Élevé  | Moyen  | ⭐⭐⭐ Haute        |
-| 5 | Historique IA             | Moyen  | Faible | ⭐⭐ Moyenne       |
-| 4 | Firebase CI/CD auto       | Moyen  | Faible | ⭐⭐ Moyenne       |
-| 3 | Web Push (FCM)            | Élevé  | Élevé  | ⭐ Basse          |
-| 7 | APK release signé         | Moyen  | Faible | ⭐ Selon besoin   |
-| 6 | pgvector (IA contexte)    | Moyen  | Élevé  | ⭐ Basse          |
-| 8 | Mode hors-ligne           | Faible | Élevé  | ⭐ Basse          |
+| # | Amélioration              | Impact | Effort | Statut |
+|---|---------------------------|--------|--------|--------|
+| 1 | Proxy Groq (sécurité)     | Élevé  | Faible | ✅ Implémenté |
+| 5 | Historique IA             | Moyen  | Faible | ✅ Implémenté |
+| 2 | Fonctionnalités juin 2026 | Élevé  | Moyen  | ✅ Implémenté |
+| 3 | Supabase Realtime         | Élevé  | Moyen  | ⭐⭐⭐ Priorité haute |
+| 4 | Firebase CI/CD auto       | Moyen  | Faible | ⭐⭐ Priorité moyenne |
+| 6 | Web Push (FCM)            | Élevé  | Élevé  | ⭐ Priorité basse |
+| 7 | APK release signé         | Moyen  | Faible | ⭐ Selon besoin |
+| 8 | pgvector (IA contexte)    | Moyen  | Élevé  | ⭐ Priorité basse |
+| 9 | Mode hors-ligne           | Faible | Élevé  | ⭐ Priorité basse |

@@ -1,6 +1,6 @@
 # Environnement technique FabStock SII
 
-> Document de référence — généré le 2026-05-01
+> Document de référence — mis à jour le 2026-06-12
 
 ---
 
@@ -9,16 +9,17 @@
 **FabStock SII** est une application web de gestion de stock et de parc machines pour le FabLab
 de la filière Sciences Industrielles de l'Ingénieur (SII) d'un lycée. Elle couvre :
 
-- L'inventaire des consommables (PLA, électronique, visserie…) avec historique des mouvements
-- Le parc machines (état, photos, fiches techniques)
+- L'inventaire des consommables (PLA, électronique, visserie…) avec historique des mouvements et badge "Entamé" pour les articles partiellement utilisés
+- Le parc machines (état, multi-photos, fiches techniques, guide d'utilisation, QR codes)
 - Les tickets de maintenance (préventive, corrective, amélioration)
 - Les prêts et emprunts d'articles avec alertes de retard et rappel J-1
-- Les réservations de machines avec détection de conflits et vue calendrier mensuel
+- Les réservations de machines avec détection de conflits, vue calendrier mensuel et statut "En cours"
 - Les bons de commande (réapprovisionnement automatique, export CSV/PDF)
 - La gestion d'équipe avec rôles différenciés (Admin / Membre / Stagiaire / Élève)
 - Un assistant IA intégré pour localiser du matériel ou obtenir des conseils techniques
-- Des QR codes par article (génération + scan caméra)
+- Des QR codes par article et par machine (génération + scan caméra depuis la sidebar)
 - Des notifications email automatiques par événement
+- Une bannière de mise à jour PWA (nouvelle version détectée → bouton "Actualiser")
 
 L'application est **responsive** et disponible en trois formes : site web, PWA installable, APK Android.
 
@@ -272,7 +273,14 @@ android.backgroundColor: '#0a0c10'
 > site Firebase à chaque ouverture. Une connexion internet est nécessaire, mais il n'est plus
 > jamais nécessaire de reconstruire l'APK pour une mise à jour web.
 
-**APK actuel** : `android/app/build/outputs/apk/debug/FabStock-SII-v1.0.apk`
+**APK actuel** : `android/app/build/outputs/apk/debug/FabStock-SII-v1.0-debug.apk` (build du 2026-06-11)
+
+**Permissions déclarées** (`AndroidManifest.xml`) :
+- `INTERNET` — communication réseau
+- `CAMERA` — scanner QR via `getUserMedia`
+- `POST_NOTIFICATIONS` — notifications Android 13+
+- `VIBRATE` — retour haptique
+- `RECEIVE_BOOT_COMPLETED` — notifications au redémarrage
 
 Commande de build :
 ```bash
@@ -370,9 +378,10 @@ Login → "Mot de passe oublié ?" → email saisi
 | Problème | Cause | Solution |
 |----------|-------|----------|
 | EmailJS 401 | OAuth lié au mauvais compte Gmail | Reconnect dans dashboard EmailJS après connexion Google au bon compte |
-| PWA affiche ancienne version | Service worker en cache | Fermer complètement l'app ou vider le cache navigateur |
+| PWA affiche ancienne version | Service worker en cache | La bannière "Mise à jour disponible" apparaît automatiquement — cliquer "Actualiser" |
 | APK "package non valide" | APK depuis `intermediates/` (incomplet) | Utiliser `assembleDebug` → `outputs/apk/debug/` |
-| Gradle JAVA_COMPILER error | JRE seul, pas JDK | Pointer `JAVA_HOME` vers `/snap/android-studio/209/jbr` |
+| Gradle JAVA_COMPILER error | JRE seul, pas JDK | `sudo apt install openjdk-17-jdk` ou pointer `JAVA_HOME` vers `/snap/android-studio/209/jbr` |
+| Caméra refusée dans l'APK | Permission CAMERA absente du manifest | Ajoutée depuis le 2026-06-11 — rebuilder l'APK |
 | GitHub Actions échoue — Pages | GitHub Pages non activé ou dépôt privé | Activer Settings → Pages → GitHub Actions |
 | Gemini API quota 0 | Compte Google sans facturation / free tier verrouillé | Utiliser Groq (solution actuelle) |
 | `process.env.API_KEY` undefined | Nom de variable incorrect dans groqService | Obsolète : la clé est désormais un secret Supabase, plus de `define` dans vite.config |
