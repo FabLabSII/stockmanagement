@@ -78,22 +78,19 @@ def on_disconnect(client, userdata, flags, rc=0, properties=None):
         print(f"⚠️  Déconnexion inattendue (code {rc}) — l'imprimante est-elle allumée ?")
 
 
-def on_message(client, userdata, msg):
-    try:
-        payload = json.loads(msg.payload.decode("utf-8"))
-    except json.JSONDecodeError:
-        return
-
-    print_data = payload.get("print", {})
-    if not print_data:
-        return
-
+def print_dashboard(print_data: dict):
+    """Affiche un tableau de bord clair de l'état de l'imprimante."""
     state_raw = print_data.get("gcode_state", "")
     if not state_raw:
         return
 
-    now = datetime.now().strftime("%H:%M:%S")
-    print(f"\n[{now}] {GCODE_STATE_LABELS.get(state_raw, f'❓ {state_raw}')}")
+    now   = datetime.now().strftime("%H:%M:%S")
+    label = GCODE_STATE_LABELS.get(state_raw, f"❓ {state_raw}")
+
+    print(f"\n{'═' * 50}")
+    print(f"  {label}")
+    print(f"  Mis à jour : {now}")
+    print(f"{'─' * 50}")
 
     if state_raw == "RUNNING":
         percent   = print_data.get("mc_percent", 0)
@@ -101,20 +98,39 @@ def on_message(client, userdata, msg):
         eta       = datetime.now() + timedelta(minutes=remaining)
         layer     = print_data.get("layer_num", "?")
         total_lay = print_data.get("total_layer_num", "?")
-        print(f"  Progression  : {percent}%")
+        bar_len   = 30
+        filled    = int(bar_len * percent / 100)
+        bar       = "█" * filled + "░" * (bar_len - filled)
+        print(f"  [{bar}] {percent}%")
         print(f"  Couche       : {layer} / {total_lay}")
         print(f"  Fin estimée  : ~{remaining} min (vers {eta.strftime('%H:%M')})")
+        print(f"{'─' * 50}")
 
     nozzle = print_data.get("nozzle_temper", 0)
     bed    = print_data.get("bed_temper", 0)
     if nozzle or bed:
-        print(f"  Températures : buse {nozzle:.0f}°C | plateau {bed:.0f}°C")
+        print(f"  Buse : {nozzle:.0f}°C   Plateau : {bed:.0f}°C")
 
     if print_data.get("print_error", 0):
         print(f"  ⚠️  Erreur : {print_data['print_error']}")
 
+    print(f"{'═' * 50}")
+
     # Décommenter pour voir le payload complet :
     # print(f"  JSON brut : {json.dumps(print_data, indent=2)}")
+
+
+def on_message(client, userdata, msg):
+    try:
+        payload = json.loads(msg.payload.decode("utf-8"))
+    except json.JSONDecodeError:
+        return
+
+    print_data = payload.get("print", {})
+    if not print_data or not print_data.get("gcode_state"):
+        return
+
+    print_dashboard(print_data)
 
 
 def main():
