@@ -14,6 +14,7 @@ Credentials dans tools/.env.bambu :
 import json
 import ssl
 import os
+import threading
 import paho.mqtt.client as mqtt
 from datetime import datetime, timedelta
 
@@ -34,7 +35,24 @@ GCODE_STATE_LABELS = {
 }
 
 
-def on_connect(client, userdata, flags, rc):
+def request_status(client):
+    """Demande un snapshot complet de l'état de l'imprimante."""
+    client.publish(
+        f"device/{PRINTER_SERIAL}/request",
+        json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}),
+        qos=1
+    )
+
+def start_polling(client, interval=30):
+    """Redemande le statut toutes les `interval` secondes."""
+    def poll():
+        while True:
+            threading.Event().wait(interval)
+            request_status(client)
+    t = threading.Thread(target=poll, daemon=True)
+    t.start()
+
+def on_connect(client, userdata, flags, rc, properties=None):
     codes = {
         0: "Connexion réussie",
         1: "Version MQTT incorrecte",
@@ -48,18 +66,14 @@ def on_connect(client, userdata, flags, rc):
         topic = f"device/{PRINTER_SERIAL}/report"
         client.subscribe(topic, qos=0)
         print(f"📡 Abonné : {topic}\n{'─' * 50}")
-        # Demande de statut immédiat
-        client.publish(
-            f"device/{PRINTER_SERIAL}/request",
-            json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}),
-            qos=1
-        )
+        request_status(client)
+        start_polling(client, interval=30)
     else:
         raise SystemExit(f"❌ Échec connexion (code {rc}) : {codes.get(rc, 'Inconnu')}\n"
                          "→ Vérifiez l'IP et le code d'accès sur l'écran de l'imprimante.")
 
 
-def on_disconnect(client, userdata, rc):
+def on_disconnect(client, userdata, flags, rc=0, properties=None):
     if rc != 0:
         print(f"⚠️  Déconnexion inattendue (code {rc}) — l'imprimante est-elle allumée ?")
 
@@ -120,7 +134,7 @@ def main():
         )
 
     try:
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1,
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
                              client_id=f"fabstock_{PRINTER_SERIAL}",
                              protocol=mqtt.MQTTv311)
     except AttributeError:
