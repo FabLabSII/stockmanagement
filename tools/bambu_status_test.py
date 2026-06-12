@@ -34,9 +34,9 @@ PRINTER_SERIAL = os.environ.get("BAMBU_SERIAL", "")
 REGION         = os.environ.get("BAMBU_REGION", "us")
 # ────────────────────────────────────────────────────────────────────────────────
 
-AUTH_URL    = "https://api.bambulab.com/v1/user-service/user/login"
-VERIFY_URL  = "https://api.bambulab.com/v1/user-service/user/login/tfa"
-REFRESH_URL = "https://api.bambulab.com/v1/user-service/user/refreshtoken"
+AUTH_URL    = "https://bambulab.com/api/sign-in/form"
+VERIFY_URL  = "https://bambulab.com/api/sign-in/twoFactor/form"
+REFRESH_URL = "https://bambulab.com/api/sign-in/refreshToken"
 MQTT_HOST   = f"{REGION}.mqtt.bambulab.com"
 MQTT_PORT   = 8883
 
@@ -139,7 +139,7 @@ def authenticate() -> tuple[str, str]:
 
     print("\n🔐 Étape 1/2 — Envoi des identifiants...")
     try:
-        resp = requests.post(AUTH_URL, json={"account": email, "password": password}, timeout=10)
+        resp = requests.post(AUTH_URL, json={"account": email, "password": password, "apiError": ""}, timeout=10)
         resp.raise_for_status()
     except requests.HTTPError as e:
         raise SystemExit(f"❌ Erreur HTTP : {e}\n→ Vérifiez email/mot de passe (comptes Google/Apple non supportés).")
