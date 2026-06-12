@@ -62,11 +62,38 @@ FabStock (navigateur) — carte machine mise à jour en direct
 
 ### Option B — API cloud Bambu (non officielle)
 
-Interrogation de l'état via l'API cloud Bambu, reverse-engineerée par la communauté
-(projets `bambu-connect`, `bambulab-api`). Ne nécessite pas d'être sur le même réseau.
+L'imprimante pousse en continu son état vers les serveurs Bambu via MQTT cloud.
+Un script Python se connecte à ce même broker avec le compte Bambu de l'utilisateur —
+**aucun besoin d'être sur le même réseau**.
 
-**Avantages** : aucune infrastructure locale requise.
-**Inconvénient** : API non officielle — peut casser à chaque mise à jour firmware Bambu.
+```
+Imprimante Bambu → cloud MQTT (us.mqtt.bambulab.com:8883)
+                          ↑
+Script Python → authentification + abonnement device/<serial>/report
+                          ↓
+              Supabase REST → colonne live_status dans machines
+```
+
+**Flux d'authentification :**
+1. `POST https://bambulab.com/api/sign-in/form` avec email + mot de passe
+2. Réponse : `accessToken` (JWT) + `refreshToken`
+3. Décoder le `user_id` depuis le JWT (payload base64)
+4. Connexion MQTT : username `u_<user_id>`, password `accessToken`
+5. Abonnement au topic `device/<serial_number>/report`
+
+**Avantages** : aucune infrastructure locale requise, fonctionne depuis n'importe où.
+
+**Inconvénients** :
+- API **non officielle** — peut casser à chaque mise à jour firmware/cloud Bambu
+- Ne fonctionne **pas** avec les comptes Google/Apple OAuth (email + mot de passe uniquement)
+- Nécessite de stocker les credentials Bambu (à ne jamais mettre dans le code versionné)
+- Latence légèrement supérieure à l'option locale
+
+**Script de test** : `tools/bambu_status_test.py`
+```bash
+pip install paho-mqtt requests
+python tools/bambu_status_test.py
+```
 
 ---
 
