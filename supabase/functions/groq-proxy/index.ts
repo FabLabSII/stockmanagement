@@ -208,7 +208,7 @@ ${context}`
 
       messages = [{
         role: 'user',
-        content: `Génère un guide d'utilisation complet pour cette machine de FabLab de lycée.
+        content: `Tu rédiges le guide d'utilisation d'une machine du FabLab du lycée SII, destiné aux élèves et enseignants.
 
 Machine : ${machineName}
 Modèle : ${machineModel || 'Non précisé'}
@@ -216,14 +216,20 @@ Description : ${machineNotes || 'Non précisée'}
 ${partialContent ? `\nContenu déjà renseigné (à enrichir sans le supprimer) :\n${partialContent}` : ''}
 
 Retourne UNIQUEMENT un objet JSON valide avec exactement ces 6 clés :
-- "utilite" : à quoi sert la machine, pour quels projets, quels matériaux elle traite
-- "niveau" : niveau requis (Débutant / Intermédiaire / Avancé), formations ou prérequis
-- "securite" : EPI obligatoires, zones de danger, que faire en cas de problème
-- "consommables" : matériaux nécessaires, références précises, où les trouver
-- "marcheASuivre" : étapes numérotées de mise en route, réglages clés, utilisation
-- "apresUtilisation" : nettoyage, remise en état, signalement d'anomalie
 
-Chaque section : 3 à 5 phrases concrètes. Vocabulaire accessible à des lycéens. Ton direct et pratique. Langue : français.`,
+- "utilite" : À quoi sert concrètement cette machine dans un lycée ? Cite des exemples de projets réels réalisés par des élèves (ex : pièces mécaniques pour projet STI2D, maquettes architecturales, pièces de remplacement, prototypes pour des projets de promotion, objets pédagogiques, concours scolaires, impressions pour d'autres sections du lycée, etc.). Mentionne les matériaux traités et les types de productions possibles.
+
+- "niveau" : Niveau requis (Débutant / Intermédiaire / Avancé) et prérequis concrets (ex : formation obligatoire avant usage autonome, maîtrise du logiciel de découpe associé, savoir préparer un fichier STL, etc.).
+
+- "securite" : EPI à porter, zones de danger spécifiques à cette machine, consignes en cas de problème ou d'anomalie, que faire si quelque chose brûle ou se bloque, qui prévenir.
+
+- "consommables" : Matériaux nécessaires avec références précises, quantités habituelles, où les trouver dans le FabLab ou comment les commander.
+
+- "marcheASuivre" : Étapes numérotées et chronologiques : de la mise sous tension jusqu'au lancement, en incluant les réglages clés spécifiques à cette machine.
+
+- "apresUtilisation" : Actions obligatoires après usage. Pour une imprimante 3D : retirer la pièce du plateau, nettoyer le plateau (grattoir, alcool isopropylique), retirer et jeter les supports d'impression (dans la poubelle à l'intérieur et à l'extérieur de la pièce si nécessaire), ranger le filament, éteindre correctement. Adapter selon la machine.
+
+Chaque section : 3 à 6 phrases concrètes, précises, actionnables. Vocabulaire clair pour des lycéens. Ton direct. Langue : français uniquement.`,
       }]
       responseFormat = { type: 'json_object' }
 
