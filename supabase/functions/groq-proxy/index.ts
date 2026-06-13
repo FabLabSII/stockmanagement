@@ -222,6 +222,7 @@ RÈGLES DE RÉDACTION STRICTES :
 - Nomme le référent FabLab, jamais "un adulte ou un professionnel"
 - Zéro langue de bois, zéro redondance, zéro remplissage
 - Ne jamais mentionner de formulaire de suivi, de feuille d'émargement ou de registre d'utilisation
+- Ne jamais citer "décorations" comme exemple d'usage
 - Chaque ligne doit être immédiatement actionnable par un utilisateur
 
 Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
@@ -235,14 +236,19 @@ Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
 
 - "niveau" : Niveau (Débutant / Intermédiaire / Avancé) + liste des prérequis réels : formation avant usage autonome, logiciel à maîtriser, fichier à préparer (STL, DXF, SVG...).
 
-- "securite" : Liste des EPI selon la machine + dangers spécifiques (buse chaude, faisceau laser, résine toxique, pièces en rotation...) + procédure d'urgence en 2-3 étapes + "En cas de problème : alertez le référent FabLab".
+- "securite" : Dangers spécifiques à cette machine + procédure d'urgence en 2-3 étapes + "En cas de problème : alertez le référent FabLab". Pour les EPI, adapte selon la machine :
+  • Imprimante 3D FDM (PLA, PETG, TPU) : pas besoin de lunettes ni de gants en usage normal — attention uniquement à la buse chaude (~200°C, ne jamais toucher pendant l'impression). Pour l'ABS : fermer la porte de l'imprimante pendant toute l'impression et assurer la ventilation du local.
+  • Découpeuse laser : lunettes de protection laser, local ventilé.
+  • Imprimante résine : gants nitrile + lunettes + local ventilé (résine non polymérisée toxique).
+  • CNC / fraiseuse : lunettes, protection auditive si usinage métal.
+  • Adapte à tout autre type de machine.
 
 - "consommables" : Liste à puces : matériau, référence précise, quantité habituelle, où le trouver (armoire FabLab, à commander...).
 
 - "marcheASuivre" : Étapes numérotées de 1 à N, de la mise sous tension jusqu'au lancement, avec réglages clés propres à ce modèle exact.
 
 - "apresUtilisation" : Liste ordonnée d'actions obligatoires adaptées à la machine, par exemple :
-  • Imprimante 3D → Retirez la pièce du plateau • Retirez et jetez les supports • Nettoyez le plateau (grattoir + alcool isopropylique) • Rangez le filament dans son sachet hermétique • Éteignez la machine
+  • Imprimante 3D → Retirez la pièce du plateau • Retirez et jetez les supports • Nettoyez le plateau (grattoir + alcool isopropylique) • Éteignez la machine
   • Découpeuse laser → Retirez la pièce • Aspirez les résidus • Vérifiez le système de ventilation • Fermez le couvercle • Éteignez
   • Résine → Retirez la pièce avec gants • Nettoyez la cuve • Rangez la résine à l'abri de la lumière • Éliminez les déchets selon la procédure déchets chimiques de l'établissement
   • Adapte précisément à la machine réelle.
