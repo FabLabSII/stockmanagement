@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Machine, MachineStatus, FabLabLocation } from '../types';
 import { X, Cpu, ImagePlus, Sparkles, Pencil, Check, Loader2 } from 'lucide-react';
 import { SupabaseClient } from '@supabase/supabase-js';
@@ -31,6 +31,30 @@ const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
     img.src = e.target?.result as string;
   };
   reader.readAsDataURL(file);
+};
+
+const AutoResizeTextarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElement>> = ({ onChange, value, ...props }) => {
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  const resize = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
+
+  useEffect(() => { resize(); }, [value, resize]);
+
+  return (
+    <textarea
+      ref={ref}
+      value={value}
+      rows={1}
+      style={{ minHeight: '2.5rem', resize: 'none', overflow: 'hidden' }}
+      onChange={e => { resize(); onChange?.(e); }}
+      {...props}
+    />
+  );
 };
 
 const EMPTY_GUIDE: UsageGuideData = {
@@ -249,9 +273,8 @@ const EditMachineModal: React.FC<EditMachineModalProps> = ({ isOpen, machine, on
                     <label className={`text-xs font-bold uppercase tracking-wider block mb-1.5 px-2 py-0.5 rounded w-fit ${LABEL_COLORS[s.color]}`}>
                       {s.label}
                     </label>
-                    <textarea
-                      rows={s.key === 'marcheASuivre' ? 4 : 2}
-                      className={`w-full px-3 py-2 border rounded-lg focus:ring-2 outline-none resize-none text-sm text-slate-700 bg-white ${SECTION_COLORS[s.color]}`}
+                    <AutoResizeTextarea
+                      className={`w-full px-3 py-2 border rounded-lg focus:ring-2 outline-none text-sm text-slate-700 bg-white ${SECTION_COLORS[s.color]}`}
                       value={guideData[s.key]}
                       onChange={e => setGuideData(prev => ({ ...prev, [s.key]: e.target.value }))}
                       placeholder={s.placeholder}
