@@ -17,6 +17,16 @@ import os
 import threading
 import paho.mqtt.client as mqtt
 from datetime import datetime, timedelta
+from pathlib import Path
+
+# Chargement automatique de .env.bambu (même dossier que ce script)
+_env_file = Path(__file__).parent / ".env.bambu"
+if _env_file.exists():
+    for _line in _env_file.read_text().splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith("#") and "=" in _line:
+            _k, _v = _line.split("=", 1)
+            os.environ.setdefault(_k.strip(), _v.strip())
 
 # ─── CONFIG ────────────────────────────────────────────────────────────────────
 PRINTER_SERIAL  = os.environ.get("BAMBU_SERIAL", "")
@@ -27,12 +37,16 @@ MQTT_PORT       = 8883
 
 GCODE_STATE_LABELS = {
     "IDLE":    "🟢 Libre",
+    "FINISH":  "🟢 Libre (dernière impression terminée)",
     "RUNNING": "🔵 En impression",
     "PAUSED":  "🟡 En pause",
-    "FINISH":  "✅ Terminée",
-    "FAILED":  "🔴 Erreur",
+    "FAILED":  "🔴 Erreur / Échec",
     "PREPARE": "⏳ Préparation",
+    "SLICING": "⏳ Découpage en cours",
 }
+
+# États considérés comme "disponible" pour FabStock
+AVAILABLE_STATES = {"IDLE", "FINISH"}
 
 
 def request_status(client):

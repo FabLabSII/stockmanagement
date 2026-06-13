@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """
-FabStock SII — Test de connexion Bambu Cloud (Option B)
+FabStock SII — Connexion Bambu Cloud MQTT (Option B) — multi-imprimantes
 Prérequis : pip install paho-mqtt requests
 
 Usage :
     python bambu_status_test.py
 
-Credentials dans tools/.env.bambu (jamais dans ce fichier) :
+Credentials dans tools/.env.bambu :
     BAMBU_EMAIL=votre@email.com
     BAMBU_PASSWORD=votre_mot_de_passe
-    BAMBU_SERIAL=XXXXXXXXXXXX
     BAMBU_REGION=us
 
-Token mis en cache dans .token_cache (gitignore) — plus besoin de
-se réauthentifier à chaque lancement tant que le token est valide (~30 jours).
+    BAMBU_SERIAL_1=XXXXXXXXXXXX   BAMBU_NAME_1=Bambu A1
+    BAMBU_SERIAL_2=YYYYYYYYYYYY   BAMBU_NAME_2=Bambu X1C
+    (autant d'imprimantes que nécessaire)
+
+Token mis en cache dans .token_cache — valide ~3 mois, pas de ré-auth nécessaire.
 """
 
 import json
@@ -22,21 +24,49 @@ import time
 import base64
 import os
 import getpass
+import threading
 import requests
 import paho.mqtt.client as mqtt
 from datetime import datetime, timedelta
 from pathlib import Path
 
+# Chargement automatique de .env.bambu (même dossier que ce script)
+_env_file = Path(__file__).parent / ".env.bambu"
+if _env_file.exists():
+    for _line in _env_file.read_text().splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith("#") and "=" in _line:
+            _k, _v = _line.split("=", 1)
+            os.environ.setdefault(_k.strip(), _v.strip())
+
 # ─── CONFIG ────────────────────────────────────────────────────────────────────
 BAMBU_EMAIL    = os.environ.get("BAMBU_EMAIL", "")
 BAMBU_PASSWORD = os.environ.get("BAMBU_PASSWORD", "")
-PRINTER_SERIAL = os.environ.get("BAMBU_SERIAL", "")
 REGION         = os.environ.get("BAMBU_REGION", "us")
+
+def _load_printers() -> dict[str, str]:
+    """Retourne {serial: nom} pour toutes les imprimantes configurées."""
+    printers = {}
+    i = 1
+    while True:
+        serial = os.environ.get(f"BAMBU_SERIAL_{i}", "").strip()
+        if not serial:
+            break
+        name = os.environ.get(f"BAMBU_NAME_{i}", f"Imprimante {i}").strip()
+        printers[serial] = name
+        i += 1
+    # Rétrocompatibilité : BAMBU_SERIAL sans numéro
+    if not printers:
+        s = os.environ.get("BAMBU_SERIAL", "").strip()
+        if s:
+            printers[s] = "Imprimante"
+    return printers
+
+PRINTERS = _load_printers()   # {serial: nom}
 # ────────────────────────────────────────────────────────────────────────────────
 
-AUTH_URL    = "https://bambulab.com/api/sign-in/form"
-VERIFY_URL  = "https://bambulab.com/api/sign-in/twoFactor/form"
-REFRESH_URL = "https://bambulab.com/api/sign-in/refreshToken"
+AUTH_URL    = "https://api.bambulab.com/v1/user-service/user/login"
+REFRESH_URL = "https://api.bambulab.com/v1/user-service/user/refreshtoken"
 MQTT_HOST   = f"{REGION}.mqtt.bambulab.com"
 MQTT_PORT   = 8883
 
@@ -44,12 +74,16 @@ TOKEN_CACHE = Path(__file__).parent / ".token_cache"
 
 GCODE_STATE_LABELS = {
     "IDLE":    "🟢 Libre",
+    "FINISH":  "🟢 Libre (dernière impression terminée)",
     "RUNNING": "🔵 En impression",
     "PAUSED":  "🟡 En pause",
-    "FINISH":  "✅ Terminée",
-    "FAILED":  "🔴 Erreur",
+    "FAILED":  "🔴 Erreur / Échec",
     "PREPARE": "⏳ Préparation",
+    "SLICING": "⏳ Découpage en cours",
 }
+
+# États considérés comme "disponible" pour FabStock
+AVAILABLE_STATES = {"IDLE", "FINISH"}
 
 
 # ─── CACHE TOKEN ──────────────────────────────────────────────────────────────
@@ -88,9 +122,16 @@ def load_token() -> tuple[str, str] | None:
 def try_refresh(refresh_token: str) -> tuple[str, str] | None:
     """Tente de renouveler le token via le refresh token. Retourne (token, user_id) ou None."""
     try:
-        resp = requests.post(REFRESH_URL, json={"refreshToken": refresh_token}, timeout=10)
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": "bambu_network_agent/01.09.05.01",
+        }
+        resp = requests.post(REFRESH_URL, json={"refreshToken": refresh_token},
+                             headers=headers, timeout=10)
+        if not resp.text.strip():
+            return None
         data = resp.json()
-        token = data.get("accessToken")
+        token = data.get("accessToken") or data.get("token")
         if token:
             _, user_id = _decode_jwt(token)
             save_token(token, data.get("refreshToken", refresh_token),
@@ -133,52 +174,80 @@ def get_token() -> tuple[str, str]:
     return authenticate()
 
 
+def _api_post(url: str, payload: dict) -> dict:
+    """POST vers l'API Bambu avec les bons headers. Retourne le JSON ou lève SystemExit."""
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "bambu_network_agent/01.09.05.01",
+        "Accept": "application/json",
+    }
+    try:
+        r = requests.post(url, json=payload, headers=headers, timeout=15)
+    except Exception as e:
+        raise SystemExit(f"❌ Connexion impossible : {e}")
+
+    raw = r.text.strip()
+    print(f"   HTTP {r.status_code} → {repr(raw[:300])}")
+
+    if not raw:
+        raise SystemExit("❌ Réponse vide — serveur Bambu indisponible.")
+    if r.status_code == 403 and "Just a moment" in raw:
+        raise SystemExit("❌ Bloqué par Cloudflare (403) — essayez depuis un autre réseau ou plus tard.")
+    try:
+        return r.json()
+    except Exception:
+        raise SystemExit(f"❌ Réponse non-JSON (HTTP {r.status_code}) : {repr(raw[:200])}")
+
+
 def authenticate() -> tuple[str, str]:
     email    = BAMBU_EMAIL    or input("Email Bambu : ").strip()
     password = BAMBU_PASSWORD or getpass.getpass("Mot de passe Bambu : ")
 
     print("\n🔐 Étape 1/2 — Envoi des identifiants...")
-    try:
-        resp = requests.post(AUTH_URL, json={"account": email, "password": password, "apiError": ""}, timeout=10)
-        resp.raise_for_status()
-    except requests.HTTPError as e:
-        raise SystemExit(f"❌ Erreur HTTP : {e}\n→ Vérifiez email/mot de passe (comptes Google/Apple non supportés).")
-
-    data = resp.json()
+    data = _api_post(AUTH_URL, {"account": email, "password": password})
 
     # Token direct (pas de 2FA)
-    if data.get("accessToken"):
+    token_str = data.get("accessToken") or data.get("token")
+    if token_str:
         print("✅ Authentification directe")
-        token, user_id = _decode_jwt(data["accessToken"])
-        save_token(data["accessToken"], data.get("refreshToken", ""),
-                   data.get("expiresIn", 2592000), user_id)
-        return data["accessToken"], user_id
+        _, user_id = _decode_jwt(token_str)
+        if not user_id:
+            user_id = _get_user_id(token_str)
+        save_token(token_str, data.get("refreshToken", ""),
+                   data.get("expiresIn", 2592000), user_id or "unknown")
+        return token_str, user_id or "unknown"
 
-    # Vérification en deux étapes
-    if data.get("loginType") == "verifyCode":
-        print("📧 Code de vérification envoyé à votre adresse mail.")
-        print("   (vérifiez aussi les spams — expéditeur : noreply@bambulab.com)")
-        code = input("   → Entrez le code reçu : ").strip()
+    # Vérification par code email
+    login_type = data.get("loginType") or data.get("login_type") or ""
+    if login_type == "verifyCode" or data.get("needVerify"):
+        tfa_key = data.get("tfaKey", "")
+        print("📧 Un NOUVEAU code de vérification vient d'être envoyé à votre adresse mail.")
+        print("   ⚠️  N'utilisez PAS un ancien code — il est expiré.")
+        print("   Expéditeur : noreply@bambulab.com (vérifiez les spams)")
+        print("   Attendez l'email avant d'entrer le code...")
+        code = input("   → Entrez le nouveau code reçu : ").strip()
 
-        print("\n🔐 Étape 2/2 — Vérification du code...")
-        for payload in [
-            {"account": email, "code": code},
+        print(f"\n🔐 Étape 2/2 — Vérification du code...")
+        payloads = [
             {"account": email, "password": password, "code": code},
-            {"tfaKey": data.get("tfaKey", ""), "code": code},
-        ]:
-            try:
-                resp2 = requests.post(VERIFY_URL, json=payload, timeout=10)
-                data2 = resp2.json()
-                print(f"   Réponse ({list(payload.keys())}) : {data2}")
-                token_str = data2.get("accessToken") or data2.get("token") or data2.get("access_token")
-                if token_str:
-                    _, user_id = _decode_jwt(token_str)
-                    save_token(token_str, data2.get("refreshToken", ""),
-                               data2.get("expiresIn", 2592000), user_id)
-                    print("✅ Code accepté — authentification réussie.")
-                    return token_str, user_id
-            except Exception as e:
-                print(f"   ⚠️  Tentative échouée : {e}")
+            {"account": email, "code": code},
+        ]
+        if tfa_key:
+            payloads.insert(0, {"tfaKey": tfa_key, "code": code})
+
+        for payload in payloads:
+            print(f"   Essai avec {list(payload.keys())}...")
+            d = _api_post(AUTH_URL, payload)
+            t = d.get("accessToken") or d.get("token") or d.get("access_token")
+            if t:
+                _, user_id = _decode_jwt(t)
+                if not user_id:
+                    user_id = _get_user_id(t)
+                save_token(t, d.get("refreshToken", ""), d.get("expiresIn", 2592000), user_id or "unknown")
+                print("✅ Authentification réussie !")
+                return t, user_id or "unknown"
+            err = d.get("message") or d.get("error") or d.get("code")
+            print(f"   ↳ Pas de token : {err or d}")
 
         raise SystemExit("❌ Aucune tentative de vérification n'a retourné de token.")
 
@@ -186,9 +255,12 @@ def authenticate() -> tuple[str, str]:
 
 
 def _decode_jwt(token: str) -> tuple[str, str]:
-    """Décode le JWT et retourne (token, user_id)."""
+    """Tente de décoder le JWT pour extraire user_id. Retourne (token, user_id_or_empty)."""
     try:
-        payload_b64 = token.split(".")[1]
+        parts = token.split(".")
+        if len(parts) != 3:
+            return token, ""
+        payload_b64 = parts[1]
         payload_b64 += "=" * (4 - len(payload_b64) % 4)
         decoded = json.loads(base64.b64decode(payload_b64))
         user_id = (
@@ -197,41 +269,130 @@ def _decode_jwt(token: str) -> tuple[str, str]:
             or decoded.get("unique_name")
             or decoded.get("uid")
             or decoded.get("sub")
-            or "unknown"
+            or ""
         )
-        print(f"   Utilisateur : {user_id}")
+        if user_id:
+            print(f"   Utilisateur (JWT) : {user_id}")
         return token, user_id
-    except Exception as e:
-        print(f"   ⚠️  JWT illisible : {e} — user_id=unknown")
-        return token, "unknown"
+    except Exception:
+        return token, ""
+
+
+def _get_user_id(token: str) -> str:
+    """Récupère le user_id via l'API préférences Bambu (endpoint communautaire)."""
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "bambu_network_agent/01.09.05.01",
+    }
+    endpoints = [
+        ("https://api.bambulab.com/v1/design-user-service/my/preference", ["uid", "userId", "user_id"]),
+        ("https://api.bambulab.com/v1/user-service/my/profile",           ["uid", "userId", "name"]),
+    ]
+    for url, fields in endpoints:
+        try:
+            r = requests.get(url, headers=headers, timeout=10)
+            print(f"   Profil {url.split('/')[-1]} → HTTP {r.status_code} {repr(r.text[:150])}")
+            if r.status_code == 200 and r.text.strip():
+                d = r.json()
+                for f in fields:
+                    uid = d.get(f)
+                    if uid:
+                        print(f"   ✅ user_id = {uid}")
+                        return str(uid)
+        except Exception as e:
+            print(f"   ⚠️  {url} : {e}")
+    return ""
+
+
+# ─── DEVICE LIST ──────────────────────────────────────────────────────────────
+
+# Suivi du timeout par imprimante : {serial: timestamp_premier_pushall}
+_pushall_sent_at: dict[str, float] = {}
+_seen_serials:    set[str]         = set()
+RESPONSE_TIMEOUT = 15  # secondes avant de déclarer une imprimante hors ligne
+
+
+def _watch_timeouts():
+    """Thread : vérifie toutes les 3s si une imprimante n'a pas répondu au pushall."""
+    while True:
+        threading.Event().wait(3)
+        now = time.time()
+        for serial, sent_at in list(_pushall_sent_at.items()):
+            if serial not in _seen_serials and (now - sent_at) > RESPONSE_TIMEOUT:
+                name = PRINTERS.get(serial, serial)
+                print(f"\n  ⚫ [{name}] Hors ligne ou cloud désactivé (pas de réponse après {RESPONSE_TIMEOUT}s)")
+                print(f"     → Vérifiez : Paramètres → Réseau → Bambu Cloud activé")
+                _seen_serials.add(serial)  # n'afficher l'avertissement qu'une fois
 
 
 # ─── MQTT ─────────────────────────────────────────────────────────────────────
 
-def on_connect(client, userdata, flags, rc):
+def on_connect(client, userdata, flags, rc, properties=None):
     codes = {0: "OK", 1: "Version incorrecte", 2: "ID refusé",
              3: "Serveur indisponible", 4: "Mauvais identifiants", 5: "Non autorisé"}
     if rc == 0:
         print(f"\n✅ MQTT connecté à {MQTT_HOST}")
-        topic = f"device/{PRINTER_SERIAL}/report"
-        client.subscribe(topic, qos=0)
-        print(f"📡 Abonné : {topic}\n{'─' * 50}")
-        client.publish(
-            f"device/{PRINTER_SERIAL}/request",
-            json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}),
-            qos=1
-        )
+        for serial, name in PRINTERS.items():
+            topic = f"device/{serial}/report"
+            client.subscribe(topic, qos=0)
+            print(f"📡 [{name}] Abonné : {topic}")
+            client.publish(
+                f"device/{serial}/request",
+                json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}),
+                qos=1
+            )
+            _pushall_sent_at[serial] = time.time()
+        print("─" * 50)
     else:
-        # Token invalide → supprimer le cache et demander ré-auth
         if rc == 5 and TOKEN_CACHE.exists():
             TOKEN_CACHE.unlink()
-            raise SystemExit(f"❌ MQTT refusé (code 5) — cache supprimé. Relancez le script.")
+            raise SystemExit("❌ MQTT refusé (code 5) — cache supprimé. Relancez le script.")
         raise SystemExit(f"❌ Échec MQTT (code {rc}) : {codes.get(rc, 'Inconnu')}")
 
 
-def on_disconnect(client, userdata, rc):
+def on_disconnect(client, userdata, flags, rc=0, properties=None):
     if rc != 0:
         print(f"⚠️  Déconnexion inattendue (code {rc})")
+
+
+def print_dashboard(serial: str, print_data: dict):
+    """Affiche l'état d'une imprimante."""
+    state_raw = print_data.get("gcode_state", "")
+    if not state_raw:
+        return
+
+    name  = PRINTERS.get(serial, serial)
+    now   = datetime.now().strftime("%H:%M:%S")
+    label = GCODE_STATE_LABELS.get(state_raw, f"❓ {state_raw}")
+
+    print(f"\n{'═' * 50}")
+    print(f"  {name}")
+    print(f"  {label}  —  {now}")
+    print(f"{'─' * 50}")
+
+    if state_raw == "RUNNING":
+        percent   = print_data.get("mc_percent", 0)
+        remaining = print_data.get("mc_remaining_time", 0)
+        eta       = datetime.now() + timedelta(minutes=remaining)
+        layer     = print_data.get("layer_num", "?")
+        total_lay = print_data.get("total_layer_num", "?")
+        bar_len   = 30
+        filled    = int(bar_len * percent / 100)
+        bar       = "█" * filled + "░" * (bar_len - filled)
+        print(f"  [{bar}] {percent}%")
+        print(f"  Couche      : {layer} / {total_lay}")
+        print(f"  Fin estimée : ~{remaining} min (vers {eta.strftime('%H:%M')})")
+        print(f"{'─' * 50}")
+
+    nozzle = print_data.get("nozzle_temper", 0)
+    bed    = print_data.get("bed_temper", 0)
+    if nozzle or bed:
+        print(f"  Buse : {nozzle:.0f}°C   Plateau : {bed:.0f}°C")
+
+    if print_data.get("print_error", 0):
+        print(f"  ⚠️  Erreur : {print_data['print_error']}")
+
+    print(f"{'═' * 50}")
 
 
 def on_message(client, userdata, msg):
@@ -240,50 +401,44 @@ def on_message(client, userdata, msg):
     except json.JSONDecodeError:
         return
 
+    # Extraire le serial depuis le topic : device/{serial}/report
+    parts = msg.topic.split("/")
+    serial = parts[1] if len(parts) >= 2 else "?"
+
+    _seen_serials.add(serial)  # imprimante a répondu → pas d'avertissement timeout
+
     print_data = payload.get("print", {})
-    if not print_data:
+    if not print_data or not print_data.get("gcode_state"):
         return
 
-    state_raw = print_data.get("gcode_state", "")
-    if not state_raw:
-        return
-
-    now = datetime.now().strftime("%H:%M:%S")
-    print(f"\n[{now}] {GCODE_STATE_LABELS.get(state_raw, f'❓ {state_raw}')}")
-
-    if state_raw == "RUNNING":
-        percent   = print_data.get("mc_percent", 0)
-        remaining = print_data.get("mc_remaining_time", 0)
-        eta       = datetime.now() + timedelta(minutes=remaining)
-        print(f"  Progression  : {percent}%")
-        print(f"  Couche       : {print_data.get('layer_num','?')} / {print_data.get('total_layer_num','?')}")
-        print(f"  Fin estimée  : ~{remaining} min (vers {eta.strftime('%H:%M')})")
-
-    nozzle = print_data.get("nozzle_temper", 0)
-    bed    = print_data.get("bed_temper", 0)
-    if nozzle or bed:
-        print(f"  Températures : buse {nozzle:.0f}°C | plateau {bed:.0f}°C")
-
-    if print_data.get("print_error", 0):
-        print(f"  ⚠️  Erreur : {print_data['print_error']}")
-
+    print_dashboard(serial, print_data)
     # Décommenter pour debug :
-    # print(f"  JSON brut : {json.dumps(print_data, indent=2)}")
+    # print(json.dumps(print_data, indent=2))
 
 
 # ─── MAIN ─────────────────────────────────────────────────────────────────────
 
 def main():
+    if not PRINTERS:
+        raise SystemExit(
+            "❌ Aucune imprimante configurée dans .env.bambu\n"
+            "   Ajoutez : BAMBU_SERIAL_1=XXXX  BAMBU_NAME_1=Mon imprimante"
+        )
+
     print("═" * 50)
     print("  FabStock SII — Connexion Bambu Cloud")
-    print(f"  Imprimante : {PRINTER_SERIAL}")
+    for serial, name in PRINTERS.items():
+        print(f"  • {name} ({serial})")
     print("═" * 50)
 
     token, user_id = get_token()
 
+    # Thread de surveillance des timeouts
+    threading.Thread(target=_watch_timeouts, daemon=True).start()
+
     client_id = f"bbl_{user_id}_{int(time.time())}"
     try:
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1,
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
                              client_id=client_id, protocol=mqtt.MQTTv311)
     except AttributeError:
         client = mqtt.Client(client_id=client_id, protocol=mqtt.MQTTv311)
