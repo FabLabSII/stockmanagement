@@ -68,7 +68,7 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
   const handlePrint = () => {
     printTable(
       'Inventaire FabLab',
-      ['Nom', 'Catégorie', 'Description', 'Marque', 'Couleur', 'Référence', 'Quantité', 'Seuil min', 'Prix (€)', 'Valeur (€)', 'Emplacement'],
+      ['Nom', 'Catégorie', 'Description', 'Marque', 'Variante', 'Référence', 'Quantité', 'Seuil min', 'Prix (€)', 'Valeur (€)', 'Emplacement'],
       filteredItems.map(i => [
         i.name, i.category, i.description,
         i.brand || '', i.color || '', i.reference || '',
@@ -100,7 +100,7 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
             <button
               onClick={() => {
                 const rows = [
-                  ['Nom', 'Catégorie', 'Description', 'Marque', 'Couleur', 'Référence', 'Quantité', 'Seuil min', 'Prix unitaire (€)', 'Valeur (€)', 'Emplacement', 'Dernière MAJ'],
+                  ['Nom', 'Catégorie', 'Description', 'Marque', 'Variante', 'Référence', 'Quantité', 'Seuil min', 'Prix unitaire (€)', 'Valeur (€)', 'Emplacement', 'Dernière MAJ'],
                   ...filteredItems.map(i => [
                     i.name, i.category, i.description,
                     i.brand || '', i.color || '', i.reference || '',

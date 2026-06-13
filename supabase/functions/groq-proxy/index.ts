@@ -46,7 +46,7 @@ Retourne uniquement un JSON valide avec ces champs :
 - locationSuggestion : choisir UN SEUL parmi [${locations}]
 - estimatedPrice : prix unitaire estimé en euros (nombre)
 - brand : marque du produit si détectable, sinon ""
-- color : couleur si détectable, sinon ""
+- color : variante si détectable (couleur, taille, type, valeur…), sinon ""
 - reference : référence ou SKU fabricant si détectable, sinon ""`,
       }]
       responseFormat = { type: 'json_object' }

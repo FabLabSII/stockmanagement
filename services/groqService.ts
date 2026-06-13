@@ -97,7 +97,7 @@ export const getFabLabAdvice = async (
       const price = i.pricePerUnit ? `, ~${i.pricePerUnit}€/u` : '';
       const updated = i.lastUpdated ? `, maj le ${i.lastUpdated.slice(0, 10)}` : '';
       const brand = i.brand ? `, marque: ${i.brand}` : '';
-      const color = i.color ? `, couleur: ${i.color}` : '';
+      const color = i.color ? `, variante: ${i.color}` : '';
       const reference = i.reference ? `, réf: ${i.reference}` : '';
       return `- [${i.category}] ${i.name}${desc ? ` — ${desc}` : ''}${brand}${color}${reference} (Qté: ${i.quantity}${stockNote}${price}${updated}, Emplacement: ${i.location})`;
     })

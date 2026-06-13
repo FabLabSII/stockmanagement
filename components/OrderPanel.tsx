@@ -20,7 +20,7 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
 
   const exportCSV = () => {
     const rows = [
-      ['Article', 'Catégorie', 'Marque', 'Couleur', 'Référence', 'Stock actuel', 'Seuil min', 'Qté à commander', 'Prix unitaire (€)', 'Total estimé (€)', 'Emplacement'],
+      ['Article', 'Catégorie', 'Marque', 'Variante', 'Référence', 'Stock actuel', 'Seuil min', 'Qté à commander', 'Prix unitaire (€)', 'Total estimé (€)', 'Emplacement'],
       ...needsOrder.map(item => {
         const needed = Math.max(0, item.minQuantity * 2 - item.quantity);
         return [

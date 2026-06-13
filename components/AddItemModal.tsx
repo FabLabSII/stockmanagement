@@ -164,10 +164,10 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd, sup
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-sm font-medium text-slate-700">Couleur <span className="text-slate-400 font-normal">(optionnel)</span></label>
+                <label className="text-sm font-medium text-slate-700">Variante <span className="text-slate-400 font-normal">(optionnel)</span></label>
                 <input
                   type="text"
-                  placeholder="ex: Rouge, Blanc, Noir…"
+                  placeholder="ex: Rouge, M3, PLA, 10kΩ…"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                   value={formData.color}
                   onChange={(e) => setFormData({...formData, color: e.target.value})}
