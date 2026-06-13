@@ -52,7 +52,7 @@ Retourne uniquement un JSON valide avec ces champs :
       const { query, context, locations, history = [] } = payload
 
       const systemPrompt = `Tu es FabAssistant, l'assistant intégré de l'application FabStock SII.
-FabStock SII est une application web de gestion de stock et de parc machines pour le FabLab du lycée SII.
+FabStock SII est une application web de gestion de stock et de parc machines pour le FabLab du lycée.
 Tu es accessible depuis le menu latéral de l'application, onglet "Assistant IA".
 
 === RÈGLES DE COMPORTEMENT ===
@@ -208,7 +208,7 @@ ${context}`
 
       messages = [{
         role: 'user',
-        content: `Tu es expert en gestion de FabLab scolaire. Rédige un guide d'utilisation pratique et direct pour la machine ci-dessous, destiné aux élèves et enseignants du lycée SII. Adapte intégralement le contenu au type exact de machine.
+        content: `Tu es expert en gestion de FabLab scolaire. Rédige un guide d'utilisation pratique et direct pour la machine ci-dessous, destiné aux élèves et enseignants du lycée. Adapte intégralement le contenu au type exact de machine.
 
 Machine : ${machineName}
 Modèle : ${machineModel || 'Non précisé'}
@@ -225,7 +225,7 @@ RÈGLES DE RÉDACTION STRICTES :
 
 Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
 
-- "utilite" : Ce que produit concrètement cette machine + exemples de projets et usages au sein du lycée SII selon son type :
+- "utilite" : Ce que produit concrètement cette machine + exemples de projets et usages au sein du lycée selon son type :
   • Imprimante 3D FDM → projets d'élèves (pièces mécaniques, maquettes, prototypes), promotion des activités du FabLab auprès des autres classes et sections du lycée, objets pour concours ou événements scolaires
   • Découpeuse laser → projets d'élèves (boîtiers, gravures, maquettes), réalisation de supports et signalétique pour valoriser le FabLab dans l'établissement
   • Imprimante résine → projets d'élèves nécessitant haute précision (pièces techniques, figurines, bijoux), démonstrations des capacités du FabLab
