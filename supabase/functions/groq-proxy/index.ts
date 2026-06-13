@@ -225,6 +225,7 @@ RÈGLES DE RÉDACTION STRICTES :
 - Ne jamais citer "décorations" comme exemple d'usage
 - Ne jamais écrire le mot "obligatoire" ou "obligatoirement"
 - Pour une imprimante 3D FDM (PLA, PETG, TPU) : NE PAS mentionner "lunettes de protection", "lunettes", "gants" dans la sécurité — ces EPI ne sont pas requis. La seule précaution est la buse chaude. Exception ABS uniquement : ventilation + fermer la porte.
+- Ne jamais écrire "Ranger le filament dans son sachet hermétique" ni aucune variante de rangement du filament
 - Chaque ligne doit être immédiatement actionnable par un utilisateur
 
 Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
