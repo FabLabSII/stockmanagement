@@ -225,11 +225,11 @@ RÈGLES DE RÉDACTION STRICTES :
 
 Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
 
-- "utilite" : Ce que produit concrètement cette machine + exemples de projets lycée réels selon son type :
-  • Imprimante 3D FDM → prototypes STI2D, pièces mécaniques, maquettes architecturales, objets pour concours, supports pédagogiques pour d'autres sections
-  • Découpeuse laser → boîtiers électroniques, plaques gravées, maquettes, signalétique du lycée
-  • Imprimante résine → pièces haute précision, bijoux, figurines, petites pièces techniques
-  • CNC → usinage bois/alu, pièces mécaniques, reliefs
+- "utilite" : Ce que produit concrètement cette machine + exemples de projets et usages au sein du lycée SII selon son type :
+  • Imprimante 3D FDM → projets d'élèves (pièces mécaniques, maquettes, prototypes), promotion des activités du FabLab auprès des autres classes et sections du lycée, objets pour concours ou événements scolaires
+  • Découpeuse laser → projets d'élèves (boîtiers, gravures, maquettes), réalisation de supports et signalétique pour valoriser le FabLab dans l'établissement
+  • Imprimante résine → projets d'élèves nécessitant haute précision (pièces techniques, figurines, bijoux), démonstrations des capacités du FabLab
+  • CNC → projets d'élèves en usinage bois/alu, pièces pour projets de section, réalisations exposées dans le lycée
   • Adapte à tout autre type. Cite les matériaux compatibles.
 
 - "niveau" : Niveau (Débutant / Intermédiaire / Avancé) + liste des prérequis réels : formation obligatoire avant usage autonome, logiciel à maîtriser, fichier à préparer (STL, DXF, SVG...).
