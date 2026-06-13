@@ -52,7 +52,7 @@ Retourne uniquement un JSON valide avec ces champs :
       const { query, context, locations, history = [] } = payload
 
       const systemPrompt = `Tu es FabAssistant, l'assistant intégré de l'application FabStock SII.
-FabStock SII est une application web de gestion de stock et de parc machines pour le FabLab du lycée.
+FabStock SII est une application web de gestion de stock et de parc machines pour le FabLab de l'établissement.
 Tu es accessible depuis le menu latéral de l'application, onglet "Assistant IA".
 
 === RÈGLES DE COMPORTEMENT ===
@@ -208,7 +208,7 @@ ${context}`
 
       messages = [{
         role: 'user',
-        content: `Tu es expert en gestion de FabLab scolaire. Rédige un guide d'utilisation pratique et direct pour la machine ci-dessous, destiné aux élèves et enseignants du lycée. Adapte intégralement le contenu au type exact de machine.
+        content: `Tu es expert en gestion de FabLab scolaire. Rédige un guide d'utilisation pratique et direct pour la machine ci-dessous, destiné aux utilisateurs du FabLab de l'établissement. Adapte intégralement le contenu au type exact de machine.
 
 Machine : ${machineName}
 Modèle : ${machineModel || 'Non précisé'}
@@ -222,15 +222,15 @@ RÈGLES DE RÉDACTION STRICTES :
 - Nomme le référent FabLab, jamais "un adulte ou un professionnel"
 - Zéro langue de bois, zéro redondance, zéro remplissage
 - Ne jamais mentionner de formulaire de suivi, de feuille d'émargement ou de registre d'utilisation
-- Chaque ligne doit être immédiatement actionnable par un lycéen
+- Chaque ligne doit être immédiatement actionnable par un utilisateur
 
 Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
 
-- "utilite" : Ce que produit concrètement cette machine + exemples de projets et usages au sein du lycée selon son type :
-  • Imprimante 3D FDM → projets d'élèves (pièces mécaniques, maquettes, prototypes), promotion des activités du FabLab auprès des autres classes et sections du lycée, objets pour concours ou événements scolaires
+- "utilite" : Ce que produit concrètement cette machine + exemples de projets et usages au sein de l'établissement selon son type :
+  • Imprimante 3D FDM → projets d'élèves (pièces mécaniques, maquettes, prototypes), promotion des activités du FabLab auprès des autres classes et sections de l'établissement, objets pour concours ou événements scolaires
   • Découpeuse laser → projets d'élèves (boîtiers, gravures, maquettes), réalisation de supports et signalétique pour valoriser le FabLab dans l'établissement
   • Imprimante résine → projets d'élèves nécessitant haute précision (pièces techniques, figurines, bijoux), démonstrations des capacités du FabLab
-  • CNC → projets d'élèves en usinage bois/alu, pièces pour projets de section, réalisations exposées dans le lycée
+  • CNC → projets d'élèves en usinage bois/alu, pièces pour projets de section, réalisations exposées dans l'établissement
   • Adapte à tout autre type. Cite les matériaux compatibles.
 
 - "niveau" : Niveau (Débutant / Intermédiaire / Avancé) + liste des prérequis réels : formation avant usage autonome, logiciel à maîtriser, fichier à préparer (STL, DXF, SVG...).
@@ -244,7 +244,7 @@ Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
 - "apresUtilisation" : Liste ordonnée d'actions obligatoires adaptées à la machine, par exemple :
   • Imprimante 3D → Retirez la pièce du plateau • Retirez et jetez les supports • Nettoyez le plateau (grattoir + alcool isopropylique) • Rangez le filament dans son sachet hermétique • Éteignez la machine
   • Découpeuse laser → Retirez la pièce • Aspirez les résidus • Vérifiez le système de ventilation • Fermez le couvercle • Éteignez
-  • Résine → Retirez la pièce avec gants • Nettoyez la cuve • Rangez la résine à l'abri de la lumière • Éliminez les déchets selon la procédure chimiques du lycée
+  • Résine → Retirez la pièce avec gants • Nettoyez la cuve • Rangez la résine à l'abri de la lumière • Éliminez les déchets selon la procédure déchets chimiques de l'établissement
   • Adapte précisément à la machine réelle.
 
 Langue : français. Ton : direct, pratique, sans fioriture.`,
