@@ -44,7 +44,10 @@ Retourne uniquement un JSON valide avec ces champs :
 - suggestedQuantity : nombre détecté dans le texte, sinon 1
 - suggestedMinQuantity : seuil d'alerte suggéré
 - locationSuggestion : choisir UN SEUL parmi [${locations}]
-- estimatedPrice : prix unitaire estimé en euros (nombre)`,
+- estimatedPrice : prix unitaire estimé en euros (nombre)
+- brand : marque du produit si détectable, sinon ""
+- color : couleur si détectable, sinon ""
+- reference : référence ou SKU fabricant si détectable, sinon ""`,
       }]
       responseFormat = { type: 'json_object' }
 

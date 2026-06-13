@@ -50,6 +50,9 @@ export interface InventoryItem {
   lastUpdated: string;
   pricePerUnit?: number;
   isOpened?: boolean;
+  brand?: string;
+  color?: string;
+  reference?: string;
   history: StockHistoryEntry[];
 }
 

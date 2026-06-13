@@ -25,6 +25,9 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd, sup
     location: FabLabLocation.RESERVE as string,
     pricePerUnit: 0,
     isOpened: false,
+    brand: '',
+    color: '',
+    reference: '',
   });
 
   if (!isOpen) return null;
@@ -45,6 +48,9 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd, sup
           location: result.locationSuggestion || FabLabLocation.RESERVE,
           pricePerUnit: result.estimatedPrice || 0,
           isOpened: false,
+          brand: result.brand || '',
+          color: result.color || '',
+          reference: result.reference || '',
         });
       }
     } catch (error) {
@@ -68,6 +74,9 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd, sup
         location: FabLabLocation.RESERVE,
         pricePerUnit: 0,
         isOpened: false,
+        brand: '',
+        color: '',
+        reference: '',
     });
     setSmartInput('');
   };
@@ -135,12 +144,45 @@ const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose, onAdd, sup
 
             <div className="space-y-1">
               <label className="text-sm font-medium text-slate-700">Description</label>
-              <textarea 
+              <textarea
                 rows={2}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none"
                 value={formData.description}
                 onChange={(e) => setFormData({...formData, description: e.target.value})}
               />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-slate-700">Marque <span className="text-slate-400 font-normal">(optionnel)</span></label>
+                <input
+                  type="text"
+                  placeholder="ex: Bambu Lab, Prusament…"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  value={formData.brand}
+                  onChange={(e) => setFormData({...formData, brand: e.target.value})}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-slate-700">Couleur <span className="text-slate-400 font-normal">(optionnel)</span></label>
+                <input
+                  type="text"
+                  placeholder="ex: Rouge, Blanc, Noir…"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  value={formData.color}
+                  onChange={(e) => setFormData({...formData, color: e.target.value})}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-slate-700">Référence <span className="text-slate-400 font-normal">(optionnel)</span></label>
+                <input
+                  type="text"
+                  placeholder="ex: PLA-RED-1KG, SKU…"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  value={formData.reference}
+                  onChange={(e) => setFormData({...formData, reference: e.target.value})}
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

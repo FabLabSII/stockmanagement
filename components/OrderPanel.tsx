@@ -20,12 +20,15 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
 
   const exportCSV = () => {
     const rows = [
-      ['Article', 'Catégorie', 'Stock actuel', 'Seuil min', 'Qté à commander', 'Prix unitaire (€)', 'Total estimé (€)', 'Emplacement'],
+      ['Article', 'Catégorie', 'Marque', 'Couleur', 'Référence', 'Stock actuel', 'Seuil min', 'Qté à commander', 'Prix unitaire (€)', 'Total estimé (€)', 'Emplacement'],
       ...needsOrder.map(item => {
         const needed = Math.max(0, item.minQuantity * 2 - item.quantity);
         return [
           item.name,
           item.category,
+          item.brand || '',
+          item.color || '',
+          item.reference || '',
           String(item.quantity),
           String(item.minQuantity),
           String(needed),
@@ -91,12 +94,13 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
               <button
                 onClick={() => printTable(
                   'Bon de Commande',
-                  ['Article', 'Catégorie', 'Stock / Min', 'À commander', 'Prix unit. (€)', 'Coût estimé (€)', 'Emplacement'],
+                  ['Article', 'Catégorie', 'Marque', 'Couleur', 'Réf.', 'Stock / Min', 'À commander', 'Prix unit. (€)', 'Coût estimé (€)', 'Emplacement'],
                   [
                     ...needsOrder.map(item => {
                       const needed = Math.max(0, item.minQuantity * 2 - item.quantity);
                       return [
                         item.name, item.category,
+                        item.brand || '', item.color || '', item.reference || '',
                         `${item.quantity} / ${item.minQuantity}`,
                         needed,
                         (item.pricePerUnit ?? 0).toFixed(2),
@@ -141,7 +145,15 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
                     <tr key={item.id} className={`hover:bg-slate-50 transition-colors ${isOut ? 'bg-rose-50/30' : ''}`}>
                       <td className="px-6 py-4">
                         <div className="font-medium text-slate-900">{item.name}</div>
-                        <div className="text-xs text-slate-400">{item.location}</div>
+                        {item.description && <div className="text-xs text-slate-400 mt-0.5">{item.description}</div>}
+                        {(item.brand || item.color || item.reference) && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {item.brand && <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-600 text-[10px] rounded border border-indigo-100 font-medium">{item.brand}</span>}
+                            {item.color && <span className="px-1.5 py-0.5 bg-violet-50 text-violet-600 text-[10px] rounded border border-violet-100 font-medium">{item.color}</span>}
+                            {item.reference && <span className="px-1.5 py-0.5 bg-slate-100 text-slate-500 text-[10px] rounded border border-slate-200 font-mono">{item.reference}</span>}
+                          </div>
+                        )}
+                        <div className="text-[10px] text-slate-300 mt-0.5">{item.location}</div>
                       </td>
                       <td className="px-6 py-4">
                         <span className="px-2 py-0.5 bg-slate-100 rounded-full text-xs font-medium text-slate-600 border border-slate-200">

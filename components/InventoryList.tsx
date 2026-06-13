@@ -23,8 +23,12 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
 
   const filteredItems = useMemo(() => {
     return items.filter(item => {
-      const matchesSearch = item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                            item.description.toLowerCase().includes(searchTerm.toLowerCase());
+      const searchLower = searchTerm.toLowerCase();
+      const matchesSearch = item.name.toLowerCase().includes(searchLower) ||
+                            item.description.toLowerCase().includes(searchLower) ||
+                            (item.brand || '').toLowerCase().includes(searchLower) ||
+                            (item.color || '').toLowerCase().includes(searchLower) ||
+                            (item.reference || '').toLowerCase().includes(searchLower);
       const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
       return matchesSearch && matchesCategory;
     });
@@ -64,9 +68,10 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
   const handlePrint = () => {
     printTable(
       'Inventaire FabLab',
-      ['Nom', 'Catégorie', 'Description', 'Quantité', 'Seuil min', 'Prix (€)', 'Valeur (€)', 'Emplacement'],
+      ['Nom', 'Catégorie', 'Description', 'Marque', 'Couleur', 'Référence', 'Quantité', 'Seuil min', 'Prix (€)', 'Valeur (€)', 'Emplacement'],
       filteredItems.map(i => [
         i.name, i.category, i.description,
+        i.brand || '', i.color || '', i.reference || '',
         i.quantity, i.minQuantity,
         (i.pricePerUnit ?? 0).toFixed(2),
         (i.quantity * (i.pricePerUnit || 0)).toFixed(2),
@@ -95,9 +100,10 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
             <button
               onClick={() => {
                 const rows = [
-                  ['Nom', 'Catégorie', 'Description', 'Quantité', 'Seuil min', 'Prix unitaire (€)', 'Valeur (€)', 'Emplacement', 'Dernière MAJ'],
+                  ['Nom', 'Catégorie', 'Description', 'Marque', 'Couleur', 'Référence', 'Quantité', 'Seuil min', 'Prix unitaire (€)', 'Valeur (€)', 'Emplacement', 'Dernière MAJ'],
                   ...filteredItems.map(i => [
                     i.name, i.category, i.description,
+                    i.brand || '', i.color || '', i.reference || '',
                     String(i.quantity), String(i.minQuantity),
                     (i.pricePerUnit ?? 0).toFixed(2),
                     ((i.quantity) * (i.pricePerUnit || 0)).toFixed(2),
@@ -196,6 +202,13 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                         {canManage && <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-50" />}
                       </div>
                       <div className="text-xs text-slate-500 truncate max-w-[200px]">{item.description}</div>
+                      {(item.brand || item.color || item.reference) && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {item.brand && <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-600 text-[10px] rounded border border-indigo-100 font-medium">{item.brand}</span>}
+                          {item.color && <span className="px-1.5 py-0.5 bg-violet-50 text-violet-600 text-[10px] rounded border border-violet-100 font-medium">{item.color}</span>}
+                          {item.reference && <span className="px-1.5 py-0.5 bg-slate-100 text-slate-500 text-[10px] rounded border border-slate-200 font-mono">{item.reference}</span>}
+                        </div>
+                      )}
                     </td>
                     <td className="px-6 py-4">
                       <span className="px-2 py-1 bg-slate-100 rounded-full text-xs font-medium text-slate-600 border border-slate-200">

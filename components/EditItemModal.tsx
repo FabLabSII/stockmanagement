@@ -76,6 +76,39 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
               />
             </div>
 
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-slate-700">Marque <span className="text-slate-400 font-normal">(optionnel)</span></label>
+                <input
+                  type="text"
+                  placeholder="ex: Bambu Lab, Prusament…"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  value={formData.brand || ''}
+                  onChange={(e) => setFormData({...formData, brand: e.target.value})}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-slate-700">Couleur <span className="text-slate-400 font-normal">(optionnel)</span></label>
+                <input
+                  type="text"
+                  placeholder="ex: Rouge, Blanc, Noir…"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  value={formData.color || ''}
+                  onChange={(e) => setFormData({...formData, color: e.target.value})}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-slate-700">Référence <span className="text-slate-400 font-normal">(optionnel)</span></label>
+                <input
+                  type="text"
+                  placeholder="ex: PLA-RED-1KG, SKU…"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  value={formData.reference || ''}
+                  onChange={(e) => setFormData({...formData, reference: e.target.value})}
+                />
+              </div>
+            </div>
+
             <label className={`flex items-center gap-3 px-4 py-3 rounded-lg border cursor-pointer transition-colors ${formData.isOpened ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200 hover:border-amber-200'}`}>
               <input
                 type="checkbox"
