@@ -219,7 +219,7 @@ RÈGLES DE RÉDACTION STRICTES :
 - Mode impératif uniquement : "Retirez", "Vérifiez", "Lancez" — jamais "il est recommandé de", "il est important de", "il est également"
 - Format listes à puces (•) ou étapes numérotées — pas de longs paragraphes
 - Cite le logiciel réel de cette machine (ex : Bambu Studio pour Bambu Lab, LightBurn pour xTool/découpeuse laser, Fusion 360 ou VCarve pour CNC, ChiTuBox pour résine...)
-- Nomme le responsable FabLab, jamais "un adulte ou un professionnel"
+- Nomme le référent FabLab, jamais "un adulte ou un professionnel"
 - Zéro langue de bois, zéro redondance, zéro remplissage
 - Chaque ligne doit être immédiatement actionnable par un lycéen
 
@@ -234,7 +234,7 @@ Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
 
 - "niveau" : Niveau (Débutant / Intermédiaire / Avancé) + liste des prérequis réels : formation obligatoire avant usage autonome, logiciel à maîtriser, fichier à préparer (STL, DXF, SVG...).
 
-- "securite" : Liste des EPI selon la machine + dangers spécifiques (buse chaude, faisceau laser, résine toxique, pièces en rotation...) + procédure d'urgence en 2-3 étapes + "En cas de problème : alertez le responsable FabLab".
+- "securite" : Liste des EPI selon la machine + dangers spécifiques (buse chaude, faisceau laser, résine toxique, pièces en rotation...) + procédure d'urgence en 2-3 étapes + "En cas de problème : alertez le référent FabLab".
 
 - "consommables" : Liste à puces : matériau, référence précise, quantité habituelle, où le trouver (armoire FabLab, à commander...).
 
