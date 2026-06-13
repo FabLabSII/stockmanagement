@@ -208,28 +208,45 @@ ${context}`
 
       messages = [{
         role: 'user',
-        content: `Tu rédiges le guide d'utilisation de la machine suivante, située dans le FabLab du lycée SII. Ce guide est destiné aux élèves et enseignants. Adapte chaque section au type exact de machine indiqué — imprimante 3D FDM, imprimante résine, découpeuse laser, fraiseuse CNC, traceur vinyle, station de soudure, ou tout autre équipement.
+        content: `Tu es expert en gestion de FabLab scolaire. Rédige un guide d'utilisation pratique et direct pour la machine ci-dessous, destiné aux élèves et enseignants du lycée SII. Adapte intégralement le contenu au type exact de machine.
 
 Machine : ${machineName}
 Modèle : ${machineModel || 'Non précisé'}
 Description : ${machineNotes || 'Non précisée'}
 ${partialContent ? `\nContenu déjà renseigné (à enrichir sans le supprimer) :\n${partialContent}` : ''}
 
-Retourne UNIQUEMENT un objet JSON valide avec exactement ces 6 clés :
+RÈGLES DE RÉDACTION STRICTES :
+- Mode impératif uniquement : "Retirez", "Vérifiez", "Lancez" — jamais "il est recommandé de", "il est important de", "il est également"
+- Format listes à puces (•) ou étapes numérotées — pas de longs paragraphes
+- Cite le logiciel réel de cette machine (ex : Bambu Studio pour Bambu Lab, LightBurn pour xTool/découpeuse laser, Fusion 360 ou VCarve pour CNC, ChiTuBox pour résine...)
+- Nomme le responsable FabLab, jamais "un adulte ou un professionnel"
+- Zéro langue de bois, zéro redondance, zéro remplissage
+- Chaque ligne doit être immédiatement actionnable par un lycéen
 
-- "utilite" : À quoi sert concrètement cette machine dans un lycée ? Cite des exemples de projets réels adaptés à son type (ex pour laser : découpe de boîtiers électroniques, gravure de plaques nominatives, réalisation de maquettes pour STI2D ; ex pour imprimante 3D : prototypes mécaniques, pièces de remplacement, objets pour concours scolaires ; ex pour CNC : usinage de pièces bois/alu pour projets de spécialité). Mentionne les matériaux compatibles et les cas d'usage au sein du lycée (projets de promotion, collaborations entre sections, etc.).
+Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
 
-- "niveau" : Niveau requis (Débutant / Intermédiaire / Avancé) et prérequis concrets spécifiques à cette machine (ex : formation obligatoire, logiciel de préparation à maîtriser, notions de sécurité préalables).
+- "utilite" : Ce que produit concrètement cette machine + exemples de projets lycée réels selon son type :
+  • Imprimante 3D FDM → prototypes STI2D, pièces mécaniques, maquettes architecturales, objets pour concours, supports pédagogiques pour d'autres sections
+  • Découpeuse laser → boîtiers électroniques, plaques gravées, maquettes, signalétique du lycée
+  • Imprimante résine → pièces haute précision, bijoux, figurines, petites pièces techniques
+  • CNC → usinage bois/alu, pièces mécaniques, reliefs
+  • Adapte à tout autre type. Cite les matériaux compatibles.
 
-- "securite" : EPI obligatoires, zones de danger propres à cette machine (chaleur, laser, fumes, pièces en mouvement, résine toxique…), que faire en cas de problème, qui prévenir.
+- "niveau" : Niveau (Débutant / Intermédiaire / Avancé) + liste des prérequis réels : formation obligatoire avant usage autonome, logiciel à maîtriser, fichier à préparer (STL, DXF, SVG...).
 
-- "consommables" : Matériaux et consommables nécessaires avec références précises, quantités habituelles, où les trouver dans le FabLab ou comment les commander.
+- "securite" : Liste des EPI selon la machine + dangers spécifiques (buse chaude, faisceau laser, résine toxique, pièces en rotation...) + procédure d'urgence en 2-3 étapes + "En cas de problème : alertez le responsable FabLab".
 
-- "marcheASuivre" : Étapes numérotées et chronologiques : mise sous tension, préparation du fichier/matériau, réglages clés propres à cette machine, lancement.
+- "consommables" : Liste à puces : matériau, référence précise, quantité habituelle, où le trouver (armoire FabLab, à commander...).
 
-- "apresUtilisation" : Actions obligatoires après usage, adaptées à cette machine (ex pour imprimante 3D : retirer la pièce, nettoyer le plateau, jeter les supports dans la poubelle intérieure et extérieure, ranger le filament ; ex pour laser : retirer la pièce, nettoyer les résidus de découpe, vérifier le système d'aspiration ; ex pour résine : nettoyer la cuve, ranger la résine à l'abri de la lumière, jeter les gants souillés selon les règles déchets chimiques). Sois précis selon le type de machine.
+- "marcheASuivre" : Étapes numérotées de 1 à N, de la mise sous tension jusqu'au lancement, avec réglages clés propres à ce modèle exact.
 
-Chaque section : 3 à 6 phrases concrètes, précises, actionnables. Vocabulaire clair pour des lycéens. Ton direct. Langue : français uniquement.`,
+- "apresUtilisation" : Liste ordonnée d'actions obligatoires adaptées à la machine, par exemple :
+  • Imprimante 3D → Retirez la pièce du plateau • Retirez et jetez les supports (poubelle intérieure et extérieure) • Nettoyez le plateau (grattoir + alcool isopropylique) • Rangez le filament dans son sachet hermétique • Éteignez la machine
+  • Découpeuse laser → Retirez la pièce • Aspirez les résidus • Vérifiez le système de ventilation • Fermez le couvercle • Éteignez
+  • Résine → Retirez la pièce avec gants • Nettoyez la cuve • Rangez la résine à l'abri de la lumière • Éliminez les déchets selon la procédure chimiques du lycée
+  • Adapte précisément à la machine réelle.
+
+Langue : français. Ton : direct, pratique, sans fioriture.`,
       }]
       responseFormat = { type: 'json_object' }
 
