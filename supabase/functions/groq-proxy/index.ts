@@ -221,6 +221,7 @@ RÈGLES DE RÉDACTION STRICTES :
 - Cite le logiciel réel de cette machine (ex : Bambu Studio pour Bambu Lab, LightBurn pour xTool/découpeuse laser, Fusion 360 ou VCarve pour CNC, ChiTuBox pour résine...)
 - Nomme le référent FabLab, jamais "un adulte ou un professionnel"
 - Zéro langue de bois, zéro redondance, zéro remplissage
+- Ne jamais mentionner de formulaire de suivi, de feuille d'émargement ou de registre d'utilisation
 - Chaque ligne doit être immédiatement actionnable par un lycéen
 
 Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
@@ -232,7 +233,7 @@ Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
   • CNC → projets d'élèves en usinage bois/alu, pièces pour projets de section, réalisations exposées dans le lycée
   • Adapte à tout autre type. Cite les matériaux compatibles.
 
-- "niveau" : Niveau (Débutant / Intermédiaire / Avancé) + liste des prérequis réels : formation obligatoire avant usage autonome, logiciel à maîtriser, fichier à préparer (STL, DXF, SVG...).
+- "niveau" : Niveau (Débutant / Intermédiaire / Avancé) + liste des prérequis réels : formation avant usage autonome, logiciel à maîtriser, fichier à préparer (STL, DXF, SVG...).
 
 - "securite" : Liste des EPI selon la machine + dangers spécifiques (buse chaude, faisceau laser, résine toxique, pièces en rotation...) + procédure d'urgence en 2-3 étapes + "En cas de problème : alertez le référent FabLab".
 
@@ -241,7 +242,7 @@ Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
 - "marcheASuivre" : Étapes numérotées de 1 à N, de la mise sous tension jusqu'au lancement, avec réglages clés propres à ce modèle exact.
 
 - "apresUtilisation" : Liste ordonnée d'actions obligatoires adaptées à la machine, par exemple :
-  • Imprimante 3D → Retirez la pièce du plateau • Retirez et jetez les supports (poubelle intérieure et extérieure) • Nettoyez le plateau (grattoir + alcool isopropylique) • Rangez le filament dans son sachet hermétique • Éteignez la machine
+  • Imprimante 3D → Retirez la pièce du plateau • Retirez et jetez les supports • Nettoyez le plateau (grattoir + alcool isopropylique) • Rangez le filament dans son sachet hermétique • Éteignez la machine
   • Découpeuse laser → Retirez la pièce • Aspirez les résidus • Vérifiez le système de ventilation • Fermez le couvercle • Éteignez
   • Résine → Retirez la pièce avec gants • Nettoyez la cuve • Rangez la résine à l'abri de la lumière • Éliminez les déchets selon la procédure chimiques du lycée
   • Adapte précisément à la machine réelle.
