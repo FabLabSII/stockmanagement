@@ -1,12 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { Machine, MachineStatus, FabLabLocation } from '../types';
-import { X, Cpu, ImagePlus } from 'lucide-react';
+import { X, Cpu, ImagePlus, Sparkles, Pencil, Check, Loader2 } from 'lucide-react';
+import { SupabaseClient } from '@supabase/supabase-js';
+import {
+  UsageGuideData, GUIDE_SECTIONS,
+  parseUsageGuide, serializeUsageGuide, generateUsageGuide,
+} from '../services/groqService';
 
 interface EditMachineModalProps {
   isOpen: boolean;
   machine: Machine | null;
   onClose: () => void;
   onSave: (updatedMachine: Machine) => void;
+  supabase: SupabaseClient;
 }
 
 const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
@@ -27,18 +33,79 @@ const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
   reader.readAsDataURL(file);
 };
 
-const EditMachineModal: React.FC<EditMachineModalProps> = ({ isOpen, machine, onClose, onSave }) => {
+const EMPTY_GUIDE: UsageGuideData = {
+  utilite: '', niveau: '', securite: '', consommables: '', marcheASuivre: '', apresUtilisation: '',
+};
+
+const SECTION_COLORS: Record<string, string> = {
+  indigo:  'border-indigo-200 focus:ring-indigo-400',
+  violet:  'border-violet-200 focus:ring-violet-400',
+  rose:    'border-rose-200   focus:ring-rose-400',
+  amber:   'border-amber-200  focus:ring-amber-400',
+  emerald: 'border-emerald-200 focus:ring-emerald-400',
+  slate:   'border-slate-200  focus:ring-slate-400',
+};
+
+const LABEL_COLORS: Record<string, string> = {
+  indigo:  'text-indigo-700  bg-indigo-50',
+  violet:  'text-violet-700  bg-violet-50',
+  rose:    'text-rose-700    bg-rose-50',
+  amber:   'text-amber-700   bg-amber-50',
+  emerald: 'text-emerald-700 bg-emerald-50',
+  slate:   'text-slate-700   bg-slate-50',
+};
+
+type GuideMode = 'view' | 'editing' | 'generating' | 'preview';
+
+const EditMachineModal: React.FC<EditMachineModalProps> = ({ isOpen, machine, onClose, onSave, supabase }) => {
   const [formData, setFormData] = useState<Partial<Machine>>({});
+  const [guideMode, setGuideMode] = useState<GuideMode>('view');
+  const [guideData, setGuideData] = useState<UsageGuideData>(EMPTY_GUIDE);
+  const [guideError, setGuideError] = useState('');
 
   useEffect(() => {
-    if (machine) setFormData({ ...machine });
+    if (machine) {
+      setFormData({ ...machine });
+      const parsed = parseUsageGuide(machine.usageGuide);
+      setGuideData(parsed ?? EMPTY_GUIDE);
+      setGuideMode(parsed ? 'view' : 'editing');
+      setGuideError('');
+    }
   }, [machine]);
 
   if (!isOpen || !machine) return null;
 
+  const hasGuide = Object.values(guideData).some(v => v.trim());
+
+  const handleGenerate = async () => {
+    setGuideMode('generating');
+    setGuideError('');
+    try {
+      const result = await generateUsageGuide(
+        { name: formData.name || machine.name, model: formData.model, notes: formData.notes },
+        guideData,
+        supabase
+      );
+      setGuideData(result);
+      setGuideMode('preview');
+    } catch (e: any) {
+      setGuideError(e.message || 'Erreur lors de la génération.');
+      setGuideMode('editing');
+    }
+  };
+
+  const handleValidate = () => {
+    setFormData(prev => ({ ...prev, usageGuide: serializeUsageGuide(guideData) }));
+    setGuideMode('view');
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (formData.id) { onSave(formData as Machine); onClose(); }
+    const finalGuide = hasGuide ? serializeUsageGuide(guideData) : formData.usageGuide;
+    if (formData.id) {
+      onSave({ ...(formData as Machine), usageGuide: finalGuide });
+      onClose();
+    }
   };
 
   return (
@@ -54,7 +121,8 @@ const EditMachineModal: React.FC<EditMachineModalProps> = ({ isOpen, machine, on
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto max-h-[70vh]">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto max-h-[75vh]">
+          {/* Nom */}
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Nom</label>
             <input required type="text"
@@ -115,16 +183,90 @@ const EditMachineModal: React.FC<EditMachineModalProps> = ({ isOpen, machine, on
               placeholder="Caractéristiques, instructions, fournisseur..." />
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Guide d'utilisation rapide</label>
-            <textarea rows={6}
-              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none resize-y text-sm"
-              value={formData.usageGuide || ''}
-              onChange={e => setFormData({ ...formData, usageGuide: e.target.value })}
-              placeholder={`Consommables : filament PLA 1.75mm, insérer par l'arrière...\nAvant de démarrer : vérifier le plateau, mettre de niveau...\nRéglages courants : température 200°C, vitesse 50mm/s...\nAprès utilisation : nettoyer la buse, retirer la pièce...`} />
-            <p className="text-xs text-slate-400 mt-1">Visible par tous les utilisateurs via le QR code de la machine.</p>
+          {/* ── Guide d'utilisation ── */}
+          <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 bg-slate-50 border-b border-slate-200">
+              <span className="text-sm font-semibold text-slate-700">Guide d'utilisation rapide</span>
+              <div className="flex items-center gap-2">
+                {guideMode === 'view' && (
+                  <button type="button" onClick={() => setGuideMode('editing')}
+                    className="flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-100">
+                    <Pencil className="w-3 h-3" /> Modifier
+                  </button>
+                )}
+                {(guideMode === 'editing' || guideMode === 'preview') && (
+                  <button type="button" onClick={handleGenerate}
+                    className="flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700">
+                    <Sparkles className="w-3 h-3" /> Générer avec l'IA
+                  </button>
+                )}
+                {guideMode === 'preview' && (
+                  <button type="button" onClick={handleValidate}
+                    className="flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700">
+                    <Check className="w-3 h-3" /> Valider
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Mode génération */}
+            {guideMode === 'generating' && (
+              <div className="flex flex-col items-center justify-center py-10 gap-3 text-slate-400">
+                <Loader2 className="w-7 h-7 animate-spin text-indigo-500" />
+                <p className="text-sm">L'IA génère le guide…</p>
+              </div>
+            )}
+
+            {/* Mode lecture */}
+            {guideMode === 'view' && (
+              <div className="divide-y divide-slate-100">
+                {hasGuide ? GUIDE_SECTIONS.map(s => (
+                  <div key={s.key} className="px-4 py-3">
+                    <p className={`text-xs font-bold uppercase tracking-wider mb-1 ${LABEL_COLORS[s.color].split(' ')[0]}`}>{s.label}</p>
+                    <p className="text-sm text-slate-600 whitespace-pre-wrap leading-relaxed">
+                      {guideData[s.key] || <span className="text-slate-300 italic">Non renseigné</span>}
+                    </p>
+                  </div>
+                )) : (
+                  <p className="px-4 py-6 text-sm text-slate-400 text-center italic">
+                    Aucun guide renseigné. Cliquez sur "Modifier" pour saisir ou générer.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Mode édition ou aperçu IA */}
+            {(guideMode === 'editing' || guideMode === 'preview') && (
+              <div className="divide-y divide-slate-100">
+                {guideMode === 'preview' && (
+                  <div className="px-4 py-2 bg-indigo-50 text-xs text-indigo-700 font-medium flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Contenu généré par l'IA — relisez et validez ou modifiez librement.
+                  </div>
+                )}
+                {GUIDE_SECTIONS.map(s => (
+                  <div key={s.key} className="px-4 py-3">
+                    <label className={`text-xs font-bold uppercase tracking-wider block mb-1.5 px-2 py-0.5 rounded w-fit ${LABEL_COLORS[s.color]}`}>
+                      {s.label}
+                    </label>
+                    <textarea
+                      rows={s.key === 'marcheASuivre' ? 4 : 2}
+                      className={`w-full px-3 py-2 border rounded-lg focus:ring-2 outline-none resize-none text-sm text-slate-700 bg-white ${SECTION_COLORS[s.color]}`}
+                      value={guideData[s.key]}
+                      onChange={e => setGuideData(prev => ({ ...prev, [s.key]: e.target.value }))}
+                      placeholder={s.placeholder}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {guideError && (
+              <p className="px-4 py-2 text-xs text-rose-600 bg-rose-50 border-t border-rose-100">{guideError}</p>
+            )}
           </div>
 
+          {/* Fiche technique */}
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Fiche technique / URL</label>
             <input type="url"
@@ -140,7 +282,6 @@ const EditMachineModal: React.FC<EditMachineModalProps> = ({ isOpen, machine, on
             <label className="block text-sm font-medium text-slate-700 mb-2 flex items-center gap-2">
               <ImagePlus className="w-4 h-4 text-slate-400" /> Photos
             </label>
-            {/* Galerie existante */}
             {(() => {
               const allImages = formData.images?.length
                 ? formData.images
@@ -164,9 +305,7 @@ const EditMachineModal: React.FC<EditMachineModalProps> = ({ isOpen, machine, on
               ) : null;
             })()}
             <input
-              type="file"
-              accept="image/*"
-              multiple
+              type="file" accept="image/*" multiple
               onChange={e => {
                 const files = Array.from(e.target.files || []);
                 const existing = formData.images?.length

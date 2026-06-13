@@ -198,6 +198,35 @@ ${context}`
         { role: 'user', content: query },
       ]
 
+    } else if (action === 'generate-usage-guide') {
+      const { machineName, machineModel, machineNotes, partialGuide } = payload
+
+      const partialContent = Object.entries(partialGuide || {})
+        .filter(([, v]) => v && String(v).trim())
+        .map(([k, v]) => `${k}: ${v}`)
+        .join('\n')
+
+      messages = [{
+        role: 'user',
+        content: `Génère un guide d'utilisation complet pour cette machine de FabLab de lycée.
+
+Machine : ${machineName}
+Modèle : ${machineModel || 'Non précisé'}
+Description : ${machineNotes || 'Non précisée'}
+${partialContent ? `\nContenu déjà renseigné (à enrichir sans le supprimer) :\n${partialContent}` : ''}
+
+Retourne UNIQUEMENT un objet JSON valide avec exactement ces 6 clés :
+- "utilite" : à quoi sert la machine, pour quels projets, quels matériaux elle traite
+- "niveau" : niveau requis (Débutant / Intermédiaire / Avancé), formations ou prérequis
+- "securite" : EPI obligatoires, zones de danger, que faire en cas de problème
+- "consommables" : matériaux nécessaires, références précises, où les trouver
+- "marcheASuivre" : étapes numérotées de mise en route, réglages clés, utilisation
+- "apresUtilisation" : nettoyage, remise en état, signalement d'anomalie
+
+Chaque section : 3 à 5 phrases concrètes. Vocabulaire accessible à des lycéens. Ton direct et pratique. Langue : français.`,
+      }]
+      responseFormat = { type: 'json_object' }
+
     } else {
       throw new Error('Action inconnue')
     }

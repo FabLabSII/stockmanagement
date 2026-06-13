@@ -21,6 +21,64 @@ export const analyzeItemText = async (text: string, supabase: SupabaseClient): P
   return JSON.parse(data.content || '{}');
 };
 
+export interface UsageGuideData {
+  utilite: string;
+  niveau: string;
+  securite: string;
+  consommables: string;
+  marcheASuivre: string;
+  apresUtilisation: string;
+}
+
+export const GUIDE_SECTIONS: { key: keyof UsageGuideData; label: string; placeholder: string; color: string }[] = [
+  { key: 'utilite',         label: 'Utilité & Cas d\'usage',  placeholder: 'Impression 3D FDM, prototypes, pièces mécaniques, maquettes…',        color: 'indigo' },
+  { key: 'niveau',          label: 'Niveau & Prérequis',      placeholder: 'Débutant avec formation initiale. Maîtrise de Bambu Studio requise…',   color: 'violet' },
+  { key: 'securite',        label: 'Sécurité & EPI',          placeholder: 'Ne pas laisser sans surveillance. Attention : buse à 200°C…',           color: 'rose'   },
+  { key: 'consommables',    label: 'Consommables',             placeholder: 'Filament PLA/PETG 1.75mm. Adhésif plateau. Spatule de retrait…',        color: 'amber'  },
+  { key: 'marcheASuivre',   label: 'Marche à suivre',         placeholder: '1. Vérifier le plateau\n2. Charger le filament\n3. Lancer l\'impression…', color: 'emerald'},
+  { key: 'apresUtilisation',label: 'Après utilisation',       placeholder: 'Retirer la pièce. Nettoyer le plateau. Ranger le filament…',             color: 'slate'  },
+];
+
+export const parseUsageGuide = (raw: string | undefined): UsageGuideData | null => {
+  if (!raw?.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && 'utilite' in parsed) return parsed as UsageGuideData;
+  } catch {}
+  return null;
+};
+
+export const serializeUsageGuide = (data: UsageGuideData): string => JSON.stringify(data);
+
+export const generateUsageGuide = async (
+  machine: { name: string; model?: string; notes?: string },
+  partialGuide: Partial<UsageGuideData>,
+  supabase: SupabaseClient
+): Promise<UsageGuideData> => {
+  const { data, error } = await supabase.functions.invoke('groq-proxy', {
+    body: {
+      action: 'generate-usage-guide',
+      machineName: machine.name,
+      machineModel: machine.model || '',
+      machineNotes: machine.notes || '',
+      partialGuide,
+    },
+  });
+
+  if (error) throw new Error(error.message);
+  if (data?.error) throw new Error(data.error);
+
+  const result = JSON.parse(data.content || '{}');
+  return {
+    utilite:          result.utilite          || '',
+    niveau:           result.niveau           || '',
+    securite:         result.securite         || '',
+    consommables:     result.consommables     || '',
+    marcheASuivre:    result.marcheASuivre    || '',
+    apresUtilisation: result.apresUtilisation || '',
+  };
+};
+
 export const getFabLabAdvice = async (
   query: string,
   inventory: InventoryItem[],

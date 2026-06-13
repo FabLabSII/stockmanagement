@@ -380,7 +380,7 @@ const App: React.FC = () => {
       </main>
       <AddItemModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} onAdd={handleAddItem} supabase={supabase!} />
       <EditItemModal isOpen={!!editingItem} item={editingItem} onClose={() => setEditingItem(null)} onSave={handleUpdateItemDetails} />
-      <EditMachineModal isOpen={!!editingMachine} machine={editingMachine} onClose={() => setEditingMachine(null)} onSave={handleUpdateMachineDetails} />
+      <EditMachineModal isOpen={!!editingMachine} machine={editingMachine} onClose={() => setEditingMachine(null)} onSave={handleUpdateMachineDetails} supabase={supabase!} />
       <EditMemberModal isOpen={!!editingMember} member={editingMember} onClose={() => setEditingMember(null)} onSave={handleUpdateMemberDetails} />
       <ItemHistoryModal isOpen={!!historyItem} item={historyItem} onClose={() => setHistoryItem(null)} />
       <ConfirmModal isOpen={confirmModal.isOpen} title={confirmModal.title} message={confirmModal.message} onConfirm={confirmModal.onConfirm} onClose={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))} isDestructive={confirmModal.isDestructive} />
