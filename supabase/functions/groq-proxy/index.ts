@@ -208,7 +208,7 @@ ${context}`
 
       messages = [{
         role: 'user',
-        content: `Tu rédiges le guide d'utilisation d'une machine du FabLab du lycée SII, destiné aux élèves et enseignants.
+        content: `Tu rédiges le guide d'utilisation de la machine suivante, située dans le FabLab du lycée SII. Ce guide est destiné aux élèves et enseignants. Adapte chaque section au type exact de machine indiqué — imprimante 3D FDM, imprimante résine, découpeuse laser, fraiseuse CNC, traceur vinyle, station de soudure, ou tout autre équipement.
 
 Machine : ${machineName}
 Modèle : ${machineModel || 'Non précisé'}
@@ -217,17 +217,17 @@ ${partialContent ? `\nContenu déjà renseigné (à enrichir sans le supprimer) 
 
 Retourne UNIQUEMENT un objet JSON valide avec exactement ces 6 clés :
 
-- "utilite" : À quoi sert concrètement cette machine dans un lycée ? Cite des exemples de projets réels réalisés par des élèves (ex : pièces mécaniques pour projet STI2D, maquettes architecturales, pièces de remplacement, prototypes pour des projets de promotion, objets pédagogiques, concours scolaires, impressions pour d'autres sections du lycée, etc.). Mentionne les matériaux traités et les types de productions possibles.
+- "utilite" : À quoi sert concrètement cette machine dans un lycée ? Cite des exemples de projets réels adaptés à son type (ex pour laser : découpe de boîtiers électroniques, gravure de plaques nominatives, réalisation de maquettes pour STI2D ; ex pour imprimante 3D : prototypes mécaniques, pièces de remplacement, objets pour concours scolaires ; ex pour CNC : usinage de pièces bois/alu pour projets de spécialité). Mentionne les matériaux compatibles et les cas d'usage au sein du lycée (projets de promotion, collaborations entre sections, etc.).
 
-- "niveau" : Niveau requis (Débutant / Intermédiaire / Avancé) et prérequis concrets (ex : formation obligatoire avant usage autonome, maîtrise du logiciel de découpe associé, savoir préparer un fichier STL, etc.).
+- "niveau" : Niveau requis (Débutant / Intermédiaire / Avancé) et prérequis concrets spécifiques à cette machine (ex : formation obligatoire, logiciel de préparation à maîtriser, notions de sécurité préalables).
 
-- "securite" : EPI à porter, zones de danger spécifiques à cette machine, consignes en cas de problème ou d'anomalie, que faire si quelque chose brûle ou se bloque, qui prévenir.
+- "securite" : EPI obligatoires, zones de danger propres à cette machine (chaleur, laser, fumes, pièces en mouvement, résine toxique…), que faire en cas de problème, qui prévenir.
 
-- "consommables" : Matériaux nécessaires avec références précises, quantités habituelles, où les trouver dans le FabLab ou comment les commander.
+- "consommables" : Matériaux et consommables nécessaires avec références précises, quantités habituelles, où les trouver dans le FabLab ou comment les commander.
 
-- "marcheASuivre" : Étapes numérotées et chronologiques : de la mise sous tension jusqu'au lancement, en incluant les réglages clés spécifiques à cette machine.
+- "marcheASuivre" : Étapes numérotées et chronologiques : mise sous tension, préparation du fichier/matériau, réglages clés propres à cette machine, lancement.
 
-- "apresUtilisation" : Actions obligatoires après usage. Pour une imprimante 3D : retirer la pièce du plateau, nettoyer le plateau (grattoir, alcool isopropylique), retirer et jeter les supports d'impression (dans la poubelle à l'intérieur et à l'extérieur de la pièce si nécessaire), ranger le filament, éteindre correctement. Adapter selon la machine.
+- "apresUtilisation" : Actions obligatoires après usage, adaptées à cette machine (ex pour imprimante 3D : retirer la pièce, nettoyer le plateau, jeter les supports dans la poubelle intérieure et extérieure, ranger le filament ; ex pour laser : retirer la pièce, nettoyer les résidus de découpe, vérifier le système d'aspiration ; ex pour résine : nettoyer la cuve, ranger la résine à l'abri de la lumière, jeter les gants souillés selon les règles déchets chimiques). Sois précis selon le type de machine.
 
 Chaque section : 3 à 6 phrases concrètes, précises, actionnables. Vocabulaire clair pour des lycéens. Ton direct. Langue : français uniquement.`,
       }]
