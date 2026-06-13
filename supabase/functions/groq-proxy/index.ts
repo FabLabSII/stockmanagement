@@ -223,6 +223,8 @@ RÈGLES DE RÉDACTION STRICTES :
 - Zéro langue de bois, zéro redondance, zéro remplissage
 - Ne jamais mentionner de formulaire de suivi, de feuille d'émargement ou de registre d'utilisation
 - Ne jamais citer "décorations" comme exemple d'usage
+- Ne jamais écrire le mot "obligatoire" ou "obligatoirement"
+- Pour une imprimante 3D FDM (PLA, PETG, TPU) : NE PAS mentionner "lunettes de protection", "lunettes", "gants" dans la sécurité — ces EPI ne sont pas requis. La seule précaution est la buse chaude. Exception ABS uniquement : ventilation + fermer la porte.
 - Chaque ligne doit être immédiatement actionnable par un utilisateur
 
 Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
@@ -247,7 +249,7 @@ Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
 
 - "marcheASuivre" : Étapes numérotées de 1 à N, de la mise sous tension jusqu'au lancement, avec réglages clés propres à ce modèle exact.
 
-- "apresUtilisation" : Liste ordonnée d'actions obligatoires adaptées à la machine, par exemple :
+- "apresUtilisation" : Liste ordonnée d'actions à effectuer après chaque utilisation, adaptées à la machine, par exemple :
   • Imprimante 3D → Retirez la pièce du plateau • Retirez et jetez les supports • Nettoyez le plateau (grattoir + alcool isopropylique) • Éteignez la machine
   • Découpeuse laser → Retirez la pièce • Aspirez les résidus • Vérifiez le système de ventilation • Fermez le couvercle • Éteignez
   • Résine → Retirez la pièce avec gants • Nettoyez la cuve • Rangez la résine à l'abri de la lumière • Éliminez les déchets selon la procédure déchets chimiques de l'établissement
