@@ -455,7 +455,15 @@ def main():
     client.on_message    = on_message
 
     print(f"\n🔌 Connexion MQTT à {MQTT_HOST}:{MQTT_PORT}...")
-    client.connect(MQTT_HOST, MQTT_PORT, keepalive=60)
+    try:
+        client.connect(MQTT_HOST, MQTT_PORT, keepalive=60)
+    except (OSError, TimeoutError) as e:
+        raise SystemExit(
+            f"❌ Impossible de joindre {MQTT_HOST}:{MQTT_PORT}\n"
+            f"   Erreur : {e}\n"
+            f"   → Vérifiez votre connexion internet et que le port 8883 n'est pas bloqué.\n"
+            f"   → Si vous êtes sur le réseau du FabLab, utilisez bambu_local_mqtt.py à la place."
+        )
 
     print("⏳ En attente des données... (Ctrl+C pour quitter)\n")
     try:
