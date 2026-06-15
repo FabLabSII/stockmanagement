@@ -255,7 +255,7 @@ Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
 - "marcheASuivre" : Étapes numérotées de 1 à N, de la mise sous tension jusqu'au lancement, avec réglages clés propres à ce modèle exact.
 
 - "apresUtilisation" : Liste ordonnée d'actions à effectuer après chaque utilisation, adaptées à la machine, par exemple :
-  • Imprimante 3D → Retirez la pièce du plateau • Penser à retirer et jeter les supports • Nettoyez le plateau (grattoir + alcool isopropylique) • Éteignez la machine
+  • Imprimante 3D → Retirer la pièce imprimée du plateau • Penser à retirer et jeter les supports • Nettoyer le plateau avec un grattoir et de l'alcool isopropylique • Éteindre la machine
   • Découpeuse laser → Retirez la pièce • Aspirez les résidus • Vérifiez le système de ventilation • Fermez le couvercle • Éteignez
   • Résine → Retirez la pièce avec gants • Nettoyez la cuve • Rangez la résine à l'abri de la lumière • Éliminez les déchets selon la procédure déchets chimiques de l'établissement
   • Adapte précisément à la machine réelle.
