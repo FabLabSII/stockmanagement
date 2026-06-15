@@ -1,9 +1,11 @@
 import React, { useState, useMemo } from 'react';
+import { SupabaseClient } from '@supabase/supabase-js';
 import {
   InventoryItem, Category, Machine,
   LoanRecord, Reservation, MaintenanceTicket,
   MachineStatus, StockMovementType,
 } from '../types';
+import BambuStatusWidget from './BambuStatusWidget';
 import {
   PieChart, Pie, Cell, ResponsiveContainer, Tooltip,
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend,
@@ -22,6 +24,7 @@ interface DashboardProps {
   reservations: Reservation[];
   maintenanceTickets: MaintenanceTicket[];
   onChangeView: (view: string) => void;
+  supabase?: SupabaseClient;
 }
 
 const COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f59e0b', '#10b981', '#3b82f6', '#94a3b8'];
@@ -37,7 +40,7 @@ const CAT_SHORT: Record<string, string> = {
 };
 
 const Dashboard: React.FC<DashboardProps> = ({
-  items, machines, loans, reservations, maintenanceTickets, onChangeView,
+  items, machines, loans, reservations, maintenanceTickets, onChangeView, supabase,
 }) => {
   const [pieMode, setPieMode] = useState<'refs' | 'qty'>('refs');
   const today = new Date().toISOString().split('T')[0];
@@ -103,6 +106,9 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   return (
     <div className="space-y-6">
+
+      {/* ── Statut live imprimantes Bambu ─────────────────────────────── */}
+      {supabase && <BambuStatusWidget supabase={supabase} />}
 
       {/* ── Ligne 1 : Inventaire articles ─────────────────────────────── */}
       <div>

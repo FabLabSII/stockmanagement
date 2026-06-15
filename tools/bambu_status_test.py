@@ -20,6 +20,7 @@ Token mis en cache dans .token_cache — valide ~3 mois, pas de ré-auth nécess
 
 import json
 import ssl
+import sys
 import time
 import base64
 import os
@@ -29,6 +30,9 @@ import requests
 import paho.mqtt.client as mqtt
 from datetime import datetime, timedelta
 from pathlib import Path
+
+# Mode CI : déclenché par GitHub Actions (CI=true) ou via --ci
+CI_MODE = bool(os.environ.get("CI")) or "--ci" in sys.argv
 
 # Chargement automatique de .env.bambu (même dossier que ce script)
 _env_file = Path(__file__).parent / ".env.bambu"
@@ -84,6 +88,43 @@ GCODE_STATE_LABELS = {
 
 # États considérés comme "disponible" pour FabStock
 AVAILABLE_STATES = {"IDLE", "FINISH"}
+
+CI_TIMEOUT = 20  # secondes d'attente MQTT en mode CI
+
+
+def _push_to_supabase(serial: str, name: str, state: str, print_data: dict = {}):
+    """Écrit le statut d'une imprimante dans Supabase (mode CI)."""
+    url = os.environ.get("SUPABASE_URL", "").rstrip("/")
+    key = os.environ.get("SUPABASE_SERVICE_KEY", "")
+    if not url or not key:
+        return
+    payload = {
+        "serial":        serial,
+        "name":          name,
+        "state":         state,
+        "percent":       int(print_data.get("mc_percent", 0)),
+        "remaining_min": int(print_data.get("mc_remaining_time", 0)),
+        "nozzle_temp":   float(print_data.get("nozzle_temper", 0)),
+        "bed_temp":      float(print_data.get("bed_temper", 0)),
+        "source":        "cloud",
+        "updated_at":    datetime.utcnow().isoformat() + "Z",
+    }
+    try:
+        r = requests.post(
+            f"{url}/rest/v1/printer_status",
+            json=payload,
+            headers={
+                "apikey":          key,
+                "Authorization":   f"Bearer {key}",
+                "Content-Type":    "application/json",
+                "Prefer":          "resolution=merge-duplicates",
+            },
+            timeout=10,
+        )
+        r.raise_for_status()
+        print(f"   ☁️  Supabase ← {name} : {state}")
+    except Exception as e:
+        print(f"   ⚠️  Supabase push échoué ({name}) : {e}")
 
 
 # ─── CACHE TOKEN ──────────────────────────────────────────────────────────────
@@ -412,6 +453,9 @@ def on_message(client, userdata, msg):
         return
 
     print_dashboard(serial, print_data)
+    if CI_MODE:
+        _push_to_supabase(serial, PRINTERS.get(serial, serial),
+                          print_data.get("gcode_state", "UNKNOWN"), print_data)
     # Décommenter pour debug :
     # print(json.dumps(print_data, indent=2))
 
@@ -464,6 +508,20 @@ def main():
             f"   → Vérifiez votre connexion internet et que le port 8883 n'est pas bloqué.\n"
             f"   → Si vous êtes sur le réseau du FabLab, utilisez bambu_local_mqtt.py à la place."
         )
+
+    if CI_MODE:
+        print(f"⏳ Mode CI — attente des données ({CI_TIMEOUT}s)...\n")
+        client.loop_start()
+        time.sleep(CI_TIMEOUT)
+        # Pousser OFFLINE pour les imprimantes qui n'ont pas répondu
+        for serial, name in PRINTERS.items():
+            if serial not in _seen_serials:
+                print(f"  ⚫ [{name}] Pas de réponse → OFFLINE")
+                _push_to_supabase(serial, name, "OFFLINE")
+        client.loop_stop()
+        client.disconnect()
+        print("\n✅ Mode CI terminé.")
+        return
 
     print("⏳ En attente des données... (Ctrl+C pour quitter)\n")
     try:
