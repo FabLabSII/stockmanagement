@@ -348,8 +348,9 @@ def _get_user_id(token: str) -> str:
 # ─── DEVICE LIST ──────────────────────────────────────────────────────────────
 
 # Suivi du timeout par imprimante : {serial: timestamp_premier_pushall}
-_pushall_sent_at: dict[str, float] = {}
-_seen_serials:    set[str]         = set()
+_pushall_sent_at:  dict[str, float] = {}
+_seen_serials:     set[str]         = set()   # serials ayant reçu un avertissement timeout
+_responded_serials: set[str]        = set()   # serials ayant réellement répondu via MQTT
 RESPONSE_TIMEOUT = 15  # secondes avant de déclarer une imprimante hors ligne
 
 
@@ -446,7 +447,8 @@ def on_message(client, userdata, msg):
     parts = msg.topic.split("/")
     serial = parts[1] if len(parts) >= 2 else "?"
 
-    _seen_serials.add(serial)  # imprimante a répondu → pas d'avertissement timeout
+    _seen_serials.add(serial)      # pas d'avertissement timeout
+    _responded_serials.add(serial) # imprimante a réellement répondu
 
     print_data = payload.get("print", {})
     if not print_data or not print_data.get("gcode_state"):
@@ -513,9 +515,9 @@ def main():
         print(f"⏳ Mode CI — attente des données ({CI_TIMEOUT}s)...\n")
         client.loop_start()
         time.sleep(CI_TIMEOUT)
-        # Pousser OFFLINE pour les imprimantes qui n'ont pas répondu
+        # Pousser OFFLINE pour les imprimantes qui n'ont pas répondu via MQTT
         for serial, name in PRINTERS.items():
-            if serial not in _seen_serials:
+            if serial not in _responded_serials:
                 print(f"  ⚫ [{name}] Pas de réponse → OFFLINE")
                 _push_to_supabase(serial, name, "OFFLINE")
         client.loop_stop()
