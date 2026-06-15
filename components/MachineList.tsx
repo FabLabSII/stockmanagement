@@ -14,12 +14,19 @@ const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
   OFFLINE: { label: 'Hors ligne',    dot: 'bg-slate-300',                text: 'text-slate-400'   },
 };
 
-const matchPrinter = (machineName: string, statuses: PrinterStatus[]): PrinterStatus | undefined =>
-  statuses.find(p => {
-    const pn = p.name.toLowerCase();
-    const mn = machineName.toLowerCase();
-    return pn.includes(mn) || mn.includes(pn.split('(')[0].trim());
+const matchPrinter = (machine: Machine, statuses: PrinterStatus[]): PrinterStatus | undefined => {
+  const words = (s: string) => s.toLowerCase().replace(/[()]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+  const machineWords = words(`${machine.name} ${machine.model || ''}`);
+  return statuses.find(p => {
+    const printerWords = words(p.name);
+    // correspondance si au moins 2 mots en commun (ex: "bambu" + "a1")
+    const common = machineWords.filter(w => printerWords.includes(w));
+    if (common.length >= 2) return true;
+    // ou si un mot significatif (>3 chars) du nom machine est dans le nom imprimante
+    const significant = machineWords.filter(w => w.length > 3 && printerWords.includes(w));
+    return significant.length >= 1;
   });
+};
 
 interface MachineListProps {
   machines: Machine[];
@@ -201,7 +208,7 @@ const MachineList: React.FC<MachineListProps> = ({
               <h3 className="text-base font-bold text-slate-800">{machine.name}</h3>
               <p className="text-sm text-slate-500 mb-1">{machine.model}</p>
               {(() => {
-                const ps = matchPrinter(machine.name, printerStatuses);
+                const ps = matchPrinter(machine, printerStatuses);
                 if (!ps) return null;
                 const cfg = LIVE_CFG[ps.state] ?? LIVE_CFG.OFFLINE;
                 return (

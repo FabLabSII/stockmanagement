@@ -127,9 +127,9 @@ const App: React.FC = () => {
     setChatMessages([{ id: Date.now().toString(), role: 'assistant', content: CHAT_WELCOME }]);
   };
 
-  // Statut live des imprimantes Bambu
+  // Statut live des imprimantes Bambu — attend l'auth pour satisfaire la RLS policy
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase || !currentUser) return;
     supabase.from('printer_status').select('*').then(({ data }) => {
       if (data?.length) setPrinterStatuses(data);
     });
@@ -145,7 +145,7 @@ const App: React.FC = () => {
       })
       .subscribe();
     return () => { channel.unsubscribe(); };
-  }, [supabase]);
+  }, [supabase, currentUser?.id]);
 
   // Rappel J-1 : vérifie une fois par session les prêts à rendre demain
   const j1CheckedRef = useRef(false);

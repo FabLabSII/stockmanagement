@@ -63,10 +63,14 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
     if (!form.machineId || !printerStatuses.length) return null;
     const machine = machines.find(m => m.id === form.machineId);
     if (!machine) return null;
-    const mn = machine.name.toLowerCase();
+    const words = (s: string) => s.toLowerCase().replace(/[()]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+    const machineWords = words(`${machine.name} ${machine.model || ''}`);
     return printerStatuses.find(p => {
-      const pn = p.name.toLowerCase();
-      return pn.includes(mn) || mn.includes(pn.split('(')[0].trim());
+      const printerWords = words(p.name);
+      const common = machineWords.filter(w => printerWords.includes(w));
+      if (common.length >= 2) return true;
+      const significant = machineWords.filter(w => w.length > 3 && printerWords.includes(w));
+      return significant.length >= 1;
     }) ?? null;
   }, [form.machineId, machines, printerStatuses]);
   const now = new Date().toISOString().slice(0, 16);
