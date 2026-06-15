@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { Machine, MachineStatus, TeamMember, FabLabLocation, PrinterStatus } from '../types';
 import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus, QrCode, BookOpen } from 'lucide-react';
+import MachineDetailModal from './MachineDetailModal';
 
 const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
   IDLE:    { label: 'Libre',         dot: 'bg-emerald-400',              text: 'text-emerald-600' },
@@ -19,7 +20,6 @@ const matchPrinter = (machineName: string, statuses: PrinterStatus[]): PrinterSt
     const mn = machineName.toLowerCase();
     return pn.includes(mn) || mn.includes(pn.split('(')[0].trim());
   });
-import MachineDetailModal from './MachineDetailModal';
 
 interface MachineListProps {
   machines: Machine[];
