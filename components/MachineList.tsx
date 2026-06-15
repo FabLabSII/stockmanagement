@@ -15,16 +15,18 @@ const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
 };
 
 const matchPrinter = (machine: Machine, statuses: PrinterStatus[]): PrinterStatus | undefined => {
-  const words = (s: string) => s.toLowerCase().replace(/[()]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+  // 1. Correspondance exacte par numéro de série (prioritaire, fiable même après renommage)
+  if (machine.serialNumber) {
+    const bySerial = statuses.find(p => p.serial === machine.serialNumber);
+    if (bySerial) return bySerial;
+  }
+  // 2. Correspondance par mots communs (garde les chiffres pour distinguer "1" de "2")
+  const words = (s: string) => s.toLowerCase().replace(/[()]/g, ' ').split(/\s+/).filter(w => w.length > 0);
   const machineWords = words(`${machine.name} ${machine.model || ''}`);
   return statuses.find(p => {
     const printerWords = words(p.name);
-    // correspondance si au moins 2 mots en commun (ex: "bambu" + "a1")
     const common = machineWords.filter(w => printerWords.includes(w));
-    if (common.length >= 2) return true;
-    // ou si un mot significatif (>3 chars) du nom machine est dans le nom imprimante
-    const significant = machineWords.filter(w => w.length > 3 && printerWords.includes(w));
-    return significant.length >= 1;
+    return common.length >= 2;
   });
 };
 
