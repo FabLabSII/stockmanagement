@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo } from 'react';
-import { Reservation, Machine, TeamMember, ReservationStatus } from '../types';
+import { Reservation, Machine, TeamMember, ReservationStatus, PrinterStatus } from '../types';
 import { CalendarClock, Plus, CheckCircle, XCircle, AlertTriangle, ChevronLeft, ChevronRight, List, Archive, PlayCircle } from 'lucide-react';
 
 interface ReservationPanelProps {
@@ -10,6 +10,7 @@ interface ReservationPanelProps {
   currentUser: TeamMember;
   onAddReservation: (r: Omit<Reservation, 'id'>) => void;
   onUpdateReservationStatus: (id: string, status: ReservationStatus) => void;
+  printerStatuses?: PrinterStatus[];
 }
 
 const STATUS_STYLES: Record<ReservationStatus, string> = {
@@ -34,7 +35,7 @@ const CAL_COLORS = [
 const MONTH_FR = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
 
 const ReservationPanel: React.FC<ReservationPanelProps> = ({
-  reservations, machines, members, currentUser, onAddReservation, onUpdateReservationStatus
+  reservations, machines, members, currentUser, onAddReservation, onUpdateReservationStatus, printerStatuses = []
 }) => {
   const [isAdding, setIsAdding] = useState(false);
   const [filterMachine, setFilterMachine] = useState<string>('all');
@@ -57,6 +58,17 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
   });
 
   const isAdmin = currentUser.role === 'Admin' || currentUser.role === 'Membre';
+
+  const selectedMachineLiveStatus = useMemo(() => {
+    if (!form.machineId || !printerStatuses.length) return null;
+    const machine = machines.find(m => m.id === form.machineId);
+    if (!machine) return null;
+    const mn = machine.name.toLowerCase();
+    return printerStatuses.find(p => {
+      const pn = p.name.toLowerCase();
+      return pn.includes(mn) || mn.includes(pn.split('(')[0].trim());
+    }) ?? null;
+  }, [form.machineId, machines, printerStatuses]);
   const now = new Date().toISOString().slice(0, 16);
 
   const machineColorMap = useMemo(() => {
@@ -206,6 +218,23 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
             {conflict && (
               <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-600 text-sm flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" /> {conflict}
+              </div>
+            )}
+            {selectedMachineLiveStatus?.state === 'RUNNING' && (
+              <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-xl text-blue-700 text-sm flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Cette machine est <strong>actuellement en impression</strong>
+                  {selectedMachineLiveStatus.percent > 0 ? ` (${selectedMachineLiveStatus.percent}%` : ''}
+                  {selectedMachineLiveStatus.remaining_min > 0 ? `, ~${selectedMachineLiveStatus.remaining_min} min restantes)` : selectedMachineLiveStatus.percent > 0 ? ')' : ''}.
+                  Vérifiez qu'elle sera libre au moment de votre créneau.
+                </span>
+              </div>
+            )}
+            {selectedMachineLiveStatus?.state === 'PAUSED' && (
+              <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-700 text-sm flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                Cette machine est <strong>en pause</strong> — une impression est suspendue.
               </div>
             )}
             <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

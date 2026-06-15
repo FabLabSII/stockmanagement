@@ -1,7 +1,24 @@
 
 import React, { useState } from 'react';
-import { Machine, MachineStatus, TeamMember, FabLabLocation } from '../types';
+import { Machine, MachineStatus, TeamMember, FabLabLocation, PrinterStatus } from '../types';
 import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus, QrCode, BookOpen } from 'lucide-react';
+
+const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
+  IDLE:    { label: 'Libre',         dot: 'bg-emerald-400',              text: 'text-emerald-600' },
+  FINISH:  { label: 'Libre',         dot: 'bg-emerald-400',              text: 'text-emerald-600' },
+  RUNNING: { label: 'En impression', dot: 'bg-blue-400 animate-pulse',   text: 'text-blue-600'    },
+  PAUSED:  { label: 'En pause',      dot: 'bg-amber-400',                text: 'text-amber-600'   },
+  FAILED:  { label: 'Erreur',        dot: 'bg-rose-400',                 text: 'text-rose-600'    },
+  PREPARE: { label: 'Préparation',   dot: 'bg-violet-400 animate-pulse', text: 'text-violet-600'  },
+  OFFLINE: { label: 'Hors ligne',    dot: 'bg-slate-300',                text: 'text-slate-400'   },
+};
+
+const matchPrinter = (machineName: string, statuses: PrinterStatus[]): PrinterStatus | undefined =>
+  statuses.find(p => {
+    const pn = p.name.toLowerCase();
+    const mn = machineName.toLowerCase();
+    return pn.includes(mn) || mn.includes(pn.split('(')[0].trim());
+  });
 import MachineDetailModal from './MachineDetailModal';
 
 interface MachineListProps {
@@ -12,6 +29,7 @@ interface MachineListProps {
   onEditMachine?: (machine: Machine) => void;
   onShowQR?: (machine: Machine) => void;
   currentUser: TeamMember;
+  printerStatuses?: PrinterStatus[];
 }
 
 const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
@@ -33,7 +51,7 @@ const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
 };
 
 const MachineList: React.FC<MachineListProps> = ({
-  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, onShowQR, currentUser
+  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, onShowQR, currentUser, printerStatuses = []
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -181,7 +199,22 @@ const MachineList: React.FC<MachineListProps> = ({
             {/* Corps */}
             <div className="p-5 flex-1">
               <h3 className="text-base font-bold text-slate-800">{machine.name}</h3>
-              <p className="text-sm text-slate-500 mb-3">{machine.model}</p>
+              <p className="text-sm text-slate-500 mb-1">{machine.model}</p>
+              {(() => {
+                const ps = matchPrinter(machine.name, printerStatuses);
+                if (!ps) return null;
+                const cfg = LIVE_CFG[ps.state] ?? LIVE_CFG.OFFLINE;
+                return (
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot}`} />
+                    <span className={`text-[10px] font-semibold ${cfg.text}`}>
+                      {cfg.label}
+                      {ps.state === 'RUNNING' && ps.percent > 0 ? ` · ${ps.percent}%` : ''}
+                      {ps.state === 'RUNNING' && ps.remaining_min > 0 ? ` · ~${ps.remaining_min} min` : ''}
+                    </span>
+                  </div>
+                );
+              })()}
               <div className="space-y-1.5 text-sm text-slate-600">
                 <div className="flex justify-between">
                   <span className="text-slate-400 text-xs">Emplacement</span>

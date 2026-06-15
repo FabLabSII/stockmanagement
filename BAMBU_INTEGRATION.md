@@ -1,6 +1,6 @@
 # Intégration Bambu Studio ↔ FabStock SII
 
-> Document de réflexion — mis à jour 2026-06-12
+> Document de réflexion — mis à jour 2026-06-15
 
 ---
 
@@ -238,3 +238,61 @@ liveStatus?: MachineLiveStatus;
 2. **Phase 1 monitoring + emails** → valeur immédiate, faible complexité
 3. **Phase 2 pilotage** → une fois le monitoring stable
 4. **Phase 3 caméra** → snapshot proxy comme première étape
+
+---
+
+## Ce qui est implémenté (2026-06-15)
+
+### Architecture déployée : GitHub Actions + MQTT cloud → Supabase → Realtime
+
+```
+GitHub Actions (workflow_dispatch)
+      │ bambu_status_test.py --ci
+      │ MQTT cloud us.mqtt.bambulab.com:8883
+      ▼
+Table Supabase : printer_status
+      │ Supabase Realtime (postgres_changes)
+      ▼
+FabStock — BambuStatusWidget, MachineList, ReservationPanel
+```
+
+**Déclenchement** : Edge Function `trigger-bambu-refresh` → GitHub API `workflow_dispatch`.
+Appelée au chargement du Dashboard, toutes les 5 minutes si la page est visible, et au retour sur l'onglet.
+
+### Fonctionnalités FabStock livrées
+
+| Fonctionnalité | Composant | État |
+|---|---|---|
+| **Bandeau live sous les KPI** | `BambuStatusWidget` dans `Dashboard` | ✅ Livré |
+| **Badge statut live sur fiches machines** | `MachineList` | ✅ Livré |
+| **Avertissement réservation** si machine en impression | `ReservationPanel` | ✅ Livré |
+
+### Table Supabase `printer_status`
+
+```sql
+create table if not exists printer_status (
+  serial text primary key,
+  name text not null,
+  state text not null default 'OFFLINE',
+  percent integer default 0,
+  remaining_min integer default 0,
+  nozzle_temp real default 0,
+  bed_temp real default 0,
+  source text default 'cloud',
+  updated_at timestamptz default now()
+);
+alter table printer_status enable row level security;
+create policy "lecture authentifiée" on printer_status for select to authenticated using (true);
+alter publication supabase_realtime add table printer_status;
+```
+
+### Blocage actuel
+
+**Port 8883 sortant bloqué sur le réseau FabLab** → les imprimantes ne peuvent pas se connecter
+au broker cloud Bambu → elles n'apparaissent jamais en ligne → statut toujours OFFLINE.
+
+**Solution** : demander à l'admin réseau d'ouvrir le port TCP 8883 sortant pour les IPs
+des deux imprimantes vers `us.mqtt.bambulab.com`.
+
+**Alternative** : Option A — script `bambu_local_mqtt.py` sur un PC/Raspberry Pi permanent
+du FabLab, avec push direct vers Supabase via REST.

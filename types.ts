@@ -137,6 +137,17 @@ export interface Reservation {
   status: ReservationStatus;
 }
 
+export interface PrinterStatus {
+  serial: string;
+  name: string;
+  state: string;
+  percent: number;
+  remaining_min: number;
+  nozzle_temp: number;
+  bed_temp: number;
+  updated_at: string;
+}
+
 export interface AppSettings {
   mode: 'supabase';
   supabaseUrl: string;

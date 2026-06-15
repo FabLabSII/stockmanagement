@@ -20,7 +20,7 @@ import ReservationPanel from './components/ReservationPanel';
 import OrderPanel from './components/OrderPanel';
 import QRModal from './components/QRModal';
 import ScannerView from './components/ScannerView';
-import { InventoryItem, StockMovementType, StockHistoryEntry, TeamMember, Machine, MaintenanceTicket, MachineStatus, LoanRecord, Reservation, ReservationStatus } from './types';
+import { InventoryItem, StockMovementType, StockHistoryEntry, TeamMember, Machine, MaintenanceTicket, MachineStatus, LoanRecord, Reservation, ReservationStatus, PrinterStatus } from './types';
 import {
   byRole, findByName, BROADCAST_ROLES,
   notifyReservationConfirmed, notifyReservationCancelled, notifyReservationCreated, notifyReservationEnded,
@@ -60,6 +60,7 @@ const App: React.FC = () => {
   const [qrItem, setQrItem] = useState<InventoryItem | null>(null);
   const [qrMachine, setQrMachine] = useState<Machine | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [printerStatuses, setPrinterStatuses] = useState<PrinterStatus[]>([]);
 
   // Gestion de l'authentification
   useEffect(() => {
@@ -125,6 +126,26 @@ const App: React.FC = () => {
     j1CheckedRef.current = false;
     setChatMessages([{ id: Date.now().toString(), role: 'assistant', content: CHAT_WELCOME }]);
   };
+
+  // Statut live des imprimantes Bambu
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.from('printer_status').select('*').then(({ data }) => {
+      if (data?.length) setPrinterStatuses(data);
+    });
+    const channel = supabase
+      .channel('app-printer-status')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'printer_status' }, (payload) => {
+        const updated = payload.new as PrinterStatus;
+        setPrinterStatuses(prev => {
+          const idx = prev.findIndex(p => p.serial === updated.serial);
+          if (idx >= 0) { const next = [...prev]; next[idx] = updated; return next; }
+          return [...prev, updated];
+        });
+      })
+      .subscribe();
+    return () => { channel.unsubscribe(); };
+  }, [supabase]);
 
   // Rappel J-1 : vérifie une fois par session les prêts à rendre demain
   const j1CheckedRef = useRef(false);
@@ -369,9 +390,9 @@ const App: React.FC = () => {
             {currentView === 'dashboard' && <Dashboard items={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} onChangeView={setCurrentView} supabase={supabase ?? undefined} />}
             {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} onToggleOpened={handleToggleOpened} currentUser={currentUser} />}
             {currentView === 'loans' && <LoanPanel loans={loans} items={items} members={teamMembers} currentUser={currentUser} onAddLoan={handleAddLoan} onReturnLoan={handleReturnLoan} />}
-            {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} />}
+            {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} printerStatuses={printerStatuses} />}
             {currentView === 'orders' && <OrderPanel items={items} />}
-            {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} onShowQR={setQrMachine} currentUser={currentUser} />}
+            {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} onShowQR={setQrMachine} currentUser={currentUser} printerStatuses={printerStatuses} />}
             {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}
             {currentView === 'team' && <TeamList members={teamMembers} onAddMember={handleAddMember} onUpdateMember={handleUpdateMember} onDeleteMember={handleDeleteMember} onEditMember={setEditingMember} currentUser={currentUser} settings={settings} supabase={supabase} />}
             {currentView === 'scanner' && <ScannerView items={items} machines={machines} onNavigate={setCurrentView} />}
