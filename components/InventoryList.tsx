@@ -201,7 +201,17 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                     >
                       <div className="font-medium text-slate-900 flex items-center gap-2 group-hover:text-indigo-600 transition-colors">
                         {item.name}
-                        {item.isOpened && (
+                        {item.openedQuantity !== undefined ? (
+                          item.openedQuantity > 0 && (
+                            <span
+                              onClick={(e) => { e.stopPropagation(); if (canManage) onToggleOpened?.(item.id); }}
+                              className={`px-1.5 py-0.5 bg-amber-100 text-amber-700 text-xs rounded-full border border-amber-200 ${canManage ? 'cursor-pointer hover:bg-amber-200' : ''}`}
+                              title={canManage ? 'Cliquer pour marquer comme non entamé' : undefined}
+                            >
+                              {item.openedQuantity} entamée{item.openedQuantity > 1 ? 's' : ''}
+                            </span>
+                          )
+                        ) : item.isOpened && (
                           <span
                             onClick={(e) => { e.stopPropagation(); if (canManage) onToggleOpened?.(item.id); }}
                             className={`px-1.5 py-0.5 bg-amber-100 text-amber-700 text-xs rounded-full border border-amber-200 ${canManage ? 'cursor-pointer hover:bg-amber-200' : ''}`}
