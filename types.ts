@@ -53,6 +53,7 @@ export interface InventoryItem {
   brand?: string;
   color?: string;
   reference?: string;
+  openedQuantity?: number;
   history: StockHistoryEntry[];
 }
 

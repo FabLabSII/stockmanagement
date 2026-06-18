@@ -109,30 +109,33 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
               </div>
             </div>
 
-            <label className={`flex items-center gap-3 px-4 py-3 rounded-lg border cursor-pointer transition-colors ${formData.isOpened ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200 hover:border-amber-200'}`}>
-              <input
-                type="checkbox"
-                checked={!!formData.isOpened}
-                onChange={(e) => setFormData({...formData, isOpened: e.target.checked})}
-                className="w-4 h-4 rounded border-slate-300 accent-amber-500"
-              />
-              <div>
-                <span className="text-sm font-medium text-slate-700">Consommable entamé</span>
-                <span className="text-xs text-slate-500 ml-2">Déjà ouvert ou en cours d'utilisation</span>
-              </div>
-              {formData.isOpened && <span className="ml-auto px-2 py-0.5 bg-amber-100 text-amber-700 text-xs rounded-full border border-amber-200 font-medium">Entamé</span>}
-            </label>
-
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="space-y-1">
-                <label className="text-sm font-medium text-slate-700">Quantité</label>
-                <input 
-                  type="number" 
+                <label className="text-sm font-medium text-slate-700">Quantité totale</label>
+                <input
+                  type="number"
                   min="0"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-slate-50"
                   value={formData.quantity}
                   disabled
                   title="Utilisez les boutons + et - dans la liste pour ajuster le stock."
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-slate-700">
+                  Dont entamés <span className="text-slate-400 font-normal text-xs">(optionnel)</span>
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max={formData.quantity}
+                  placeholder="0"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  value={formData.openedQuantity ?? ''}
+                  onChange={(e) => {
+                    const val = Math.min(Math.max(parseInt(e.target.value) || 0, 0), formData.quantity || 0);
+                    setFormData({ ...formData, openedQuantity: val, isOpened: val > 0 });
+                  }}
                 />
               </div>
               <div className="space-y-1">

@@ -99,7 +99,10 @@ export const getFabLabAdvice = async (
       const brand = i.brand ? `, marque: ${i.brand}` : '';
       const color = i.color ? `, variante: ${i.color}` : '';
       const reference = i.reference ? `, réf: ${i.reference}` : '';
-      return `- [${i.category}] ${i.name}${desc ? ` — ${desc}` : ''}${brand}${color}${reference} (Qté: ${i.quantity}${stockNote}${price}${updated}, Emplacement: ${i.location})`;
+      const opened = i.openedQuantity !== undefined
+        ? `, dont ${i.openedQuantity} entamé${i.openedQuantity !== 1 ? 's' : ''} / ${i.quantity - i.openedQuantity} non entamé${(i.quantity - i.openedQuantity) !== 1 ? 's' : ''}`
+        : (i.isOpened ? ', entamé' : '');
+      return `- [${i.category}] ${i.name}${desc ? ` — ${desc}` : ''}${brand}${color}${reference} (Qté: ${i.quantity}${opened}${stockNote}${price}${updated}, Emplacement: ${i.location})`;
     })
     .join('\n');
 

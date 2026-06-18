@@ -203,7 +203,11 @@ const App: React.FC = () => {
   };
 
   const handleToggleOpened = (id: string) =>
-    setItems(items.map(item => item.id === id ? { ...item, isOpened: !item.isOpened } : item));
+    setItems(items.map(item => {
+      if (item.id !== id) return item;
+      const newOpened = !item.isOpened;
+      return { ...item, isOpened: newOpened, openedQuantity: newOpened ? (item.openedQuantity || 1) : 0 };
+    }));
 
   const handleAddItem = (newItemData: Omit<InventoryItem, 'id' | 'lastUpdated' | 'history'>) => {
     if (!currentUser) return;

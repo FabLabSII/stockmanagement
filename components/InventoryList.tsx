@@ -68,11 +68,14 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
   const handlePrint = () => {
     printTable(
       'Inventaire FabLab',
-      ['Nom', 'Catégorie', 'Description', 'Marque', 'Variante', 'Référence', 'Quantité', 'Seuil min', 'Prix (€)', 'Valeur (€)', 'Emplacement'],
+      ['Nom', 'Catégorie', 'Description', 'Marque', 'Variante', 'Référence', 'Quantité', 'Entamés', 'Non entamés', 'Seuil min', 'Prix (€)', 'Valeur (€)', 'Emplacement'],
       filteredItems.map(i => [
         i.name, i.category, i.description,
         i.brand || '', i.color || '', i.reference || '',
-        i.quantity, i.minQuantity,
+        i.quantity,
+        i.openedQuantity !== undefined ? i.openedQuantity : '',
+        i.openedQuantity !== undefined ? i.quantity - i.openedQuantity : '',
+        i.minQuantity,
         (i.pricePerUnit ?? 0).toFixed(2),
         (i.quantity * (i.pricePerUnit || 0)).toFixed(2),
         i.location,
@@ -100,11 +103,14 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
             <button
               onClick={() => {
                 const rows = [
-                  ['Nom', 'Catégorie', 'Description', 'Marque', 'Variante', 'Référence', 'Quantité', 'Seuil min', 'Prix unitaire (€)', 'Valeur (€)', 'Emplacement', 'Dernière MAJ'],
+                  ['Nom', 'Catégorie', 'Description', 'Marque', 'Variante', 'Référence', 'Quantité', 'Entamés', 'Non entamés', 'Seuil min', 'Prix unitaire (€)', 'Valeur (€)', 'Emplacement', 'Dernière MAJ'],
                   ...filteredItems.map(i => [
                     i.name, i.category, i.description,
                     i.brand || '', i.color || '', i.reference || '',
-                    String(i.quantity), String(i.minQuantity),
+                    String(i.quantity),
+                    i.openedQuantity !== undefined ? String(i.openedQuantity) : '',
+                    i.openedQuantity !== undefined ? String(i.quantity - i.openedQuantity) : '',
+                    String(i.minQuantity),
                     (i.pricePerUnit ?? 0).toFixed(2),
                     ((i.quantity) * (i.pricePerUnit || 0)).toFixed(2),
                     i.location, i.lastUpdated
@@ -190,7 +196,7 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                     >
                       <div className="font-medium text-slate-900 flex items-center gap-2 group-hover:text-indigo-600 transition-colors">
                         {item.name}
-                        {item.isOpened && (
+                        {item.isOpened && item.openedQuantity === undefined && (
                           <span
                             onClick={(e) => { e.stopPropagation(); if (canManage) onToggleOpened?.(item.id); }}
                             className={`px-1.5 py-0.5 bg-amber-100 text-amber-700 text-xs rounded-full border border-amber-200 ${canManage ? 'cursor-pointer hover:bg-amber-200' : ''}`}
@@ -202,6 +208,20 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                         {canManage && <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-50" />}
                       </div>
                       <div className="text-xs text-slate-500 truncate max-w-[200px]">{item.description}</div>
+                      {item.openedQuantity !== undefined && (
+                        <div
+                          className="flex items-center gap-1.5 mt-0.5 cursor-pointer"
+                          onClick={(e) => { e.stopPropagation(); if (canManage) onToggleOpened?.(item.id); }}
+                          title={canManage ? 'Cliquer pour basculer entamé / non entamé' : undefined}
+                        >
+                          <span className={`px-1.5 py-0.5 text-[10px] rounded border font-medium ${item.openedQuantity > 0 ? 'bg-amber-50 text-amber-600 border-amber-100' : 'bg-slate-100 text-slate-400 border-slate-200'}`}>
+                            {item.openedQuantity} entamé{item.openedQuantity !== 1 ? 's' : ''}
+                          </span>
+                          <span className="px-1.5 py-0.5 bg-slate-100 text-slate-500 text-[10px] rounded border border-slate-200 font-medium">
+                            {item.quantity - item.openedQuantity} non entamé{(item.quantity - item.openedQuantity) !== 1 ? 's' : ''}
+                          </span>
+                        </div>
+                      )}
                       {(item.brand || item.color || item.reference) && (
                         <div className="flex flex-wrap gap-1 mt-1">
                           {item.brand && <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-600 text-[10px] rounded border border-indigo-100 font-medium">{item.brand}</span>}
