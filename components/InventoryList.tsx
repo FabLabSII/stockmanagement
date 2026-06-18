@@ -252,9 +252,9 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                         <div className="text-center min-w-[2rem]">
                           <span className="font-mono font-medium">{item.quantity}</span>
                           {item.openedQuantity !== undefined && (
-                            <div className="text-[10px] mt-0.5 leading-tight">
-                              <span className="text-amber-500">{item.openedQuantity}↗</span>
-                              <span className="text-slate-400"> / {item.quantity - item.openedQuantity}○</span>
+                            <div className="text-[10px] mt-0.5 leading-tight whitespace-nowrap">
+                              <span className="text-amber-500">{item.openedQuantity} ent.</span>
+                              <span className="text-slate-400"> / {item.quantity - item.openedQuantity} non</span>
                             </div>
                           )}
                         </div>
