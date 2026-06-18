@@ -95,6 +95,11 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
               {filteredItems.length} article{filteredItems.length > 1 ? 's' : ''}
               {' · '}
               {filteredItems.reduce((s, i) => s + i.quantity, 0)} unité{filteredItems.reduce((s, i) => s + i.quantity, 0) > 1 ? 's' : ''} en stock
+              {(() => {
+                const n = filteredItems.reduce((s, i) =>
+                  s + (i.openedQuantity !== undefined ? i.openedQuantity : i.isOpened ? 1 : 0), 0);
+                return n > 0 ? <span className="text-amber-500"> · {n} entamée{n > 1 ? 's' : ''}</span> : null;
+              })()}
             </p>
           </div>
 
@@ -196,7 +201,7 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                     >
                       <div className="font-medium text-slate-900 flex items-center gap-2 group-hover:text-indigo-600 transition-colors">
                         {item.name}
-                        {item.isOpened && item.openedQuantity === undefined && (
+                        {item.isOpened && (
                           <span
                             onClick={(e) => { e.stopPropagation(); if (canManage) onToggleOpened?.(item.id); }}
                             className={`px-1.5 py-0.5 bg-amber-100 text-amber-700 text-xs rounded-full border border-amber-200 ${canManage ? 'cursor-pointer hover:bg-amber-200' : ''}`}
@@ -208,20 +213,6 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                         {canManage && <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-50" />}
                       </div>
                       <div className="text-xs text-slate-500 truncate max-w-[200px]">{item.description}</div>
-                      {item.openedQuantity !== undefined && (
-                        <div
-                          className="flex items-center gap-1.5 mt-0.5 cursor-pointer"
-                          onClick={(e) => { e.stopPropagation(); if (canManage) onToggleOpened?.(item.id); }}
-                          title={canManage ? 'Cliquer pour basculer entamé / non entamé' : undefined}
-                        >
-                          <span className={`px-1.5 py-0.5 text-[10px] rounded border font-medium ${item.openedQuantity > 0 ? 'bg-amber-50 text-amber-600 border-amber-100' : 'bg-slate-100 text-slate-400 border-slate-200'}`}>
-                            {item.openedQuantity} entamé{item.openedQuantity !== 1 ? 's' : ''}
-                          </span>
-                          <span className="px-1.5 py-0.5 bg-slate-100 text-slate-500 text-[10px] rounded border border-slate-200 font-medium">
-                            {item.quantity - item.openedQuantity} non entamé{(item.quantity - item.openedQuantity) !== 1 ? 's' : ''}
-                          </span>
-                        </div>
-                      )}
                       {(item.brand || item.color || item.reference) && (
                         <div className="flex flex-wrap gap-1 mt-1">
                           {item.brand && <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-600 text-[10px] rounded border border-indigo-100 font-medium">{item.brand}</span>}
@@ -248,7 +239,15 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                         >
                           <Minus className="w-3 h-3" />
                         </button>
-                        <span className="font-mono font-medium w-8 text-center">{item.quantity}</span>
+                        <div className="text-center min-w-[2rem]">
+                          <span className="font-mono font-medium">{item.quantity}</span>
+                          {item.openedQuantity !== undefined && (
+                            <div className="text-[10px] mt-0.5 leading-tight">
+                              <span className="text-amber-500">{item.openedQuantity}↗</span>
+                              <span className="text-slate-400"> / {item.quantity - item.openedQuantity}○</span>
+                            </div>
+                          )}
+                        </div>
                         <button
                           onClick={(e) => { e.stopPropagation(); if (canManage) setPendingUpdate({ itemId: item.id, delta: 1 }); }}
                           disabled={!canManage}
