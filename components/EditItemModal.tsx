@@ -122,9 +122,7 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-sm font-medium text-slate-700">
-                  Dont entamés <span className="text-slate-400 font-normal text-xs">(optionnel)</span>
-                </label>
+                <label className="text-sm font-medium text-slate-700">Dont entamés</label>
                 <input
                   type="number"
                   min="0"
