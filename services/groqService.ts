@@ -131,11 +131,11 @@ export const getFabLabAdvice = async (
     .map(r => `- ${r.machineName} — ${r.reservedBy} (${r.reservedClass}), du ${r.dateStart.slice(0, 10)} au ${r.dateEnd.slice(0, 10)}, objet: ${r.purpose} [${r.status}]`)
     .join('\n');
 
-  // Mouvements de stock — 100 plus récents (toutes dates confondues)
+  // Mouvements de stock — 20 plus récents (toutes dates confondues)
   const recentMovements = inventory
     .flatMap(i => (i.history || []).map(h => ({ ...h, itemName: i.name })))
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    .slice(0, 100);
+    .slice(0, 20);
   const movementLines = recentMovements
     .map(h => {
       const sign = h.quantityChange > 0 ? '+' : '';
@@ -144,10 +144,10 @@ export const getFabLabAdvice = async (
     })
     .join('\n');
 
-  // Tous les tickets de maintenance, triés du plus récent au plus ancien (50 max)
+  // Tous les tickets de maintenance, triés du plus récent au plus ancien (10 max)
   const sortedTickets = [...maintenanceTickets]
     .sort((a, b) => new Date(b.dateCreated).getTime() - new Date(a.dateCreated).getTime())
-    .slice(0, 50);
+    .slice(0, 10);
   const ticketLines = sortedTickets
     .map(t => {
       const performer = t.performedBy ? `, réalisé par : ${t.performedBy}` : '';
