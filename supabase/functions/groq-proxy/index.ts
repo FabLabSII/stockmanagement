@@ -278,7 +278,7 @@ Langue : français. Ton : direct, pratique, sans fioriture.`,
     }
 
     const body: Record<string, unknown> = {
-      model: 'llama-3.3-70b-versatile',
+      model: 'llama-3.1-8b-instant',
       messages,
     }
     if (responseFormat) body.response_format = responseFormat
