@@ -308,7 +308,7 @@ Langue : français. Ton : direct, pratique, sans fioriture.`,
   } catch (err: any) {
     return new Response(JSON.stringify({ error: err.message }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      status: 400,
+      status: 200,
     })
   }
 })
