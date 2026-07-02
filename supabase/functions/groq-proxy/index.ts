@@ -252,13 +252,22 @@ Retourne UNIQUEMENT un objet JSON valide avec ces 6 clés :
 
 - "consommables" : Liste à puces : matériau, référence précise, quantité habituelle, où le trouver (armoire FabLab, à commander...).
 
-- "marcheASuivre" : Étapes numérotées de 1 à N, de la mise sous tension jusqu'au lancement, avec réglages clés propres à ce modèle exact.
+- "marcheASuivre" : Étapes de la mise sous tension jusqu'au lancement, avec réglages clés propres à ce modèle exact. Format OBLIGATOIRE — chaque étape sur sa propre ligne, numérotée ainsi :
+1/ texte
+2/ texte
+3/ texte
+(autant d'étapes que nécessaire, pas de tiret ni de puce, uniquement ce format)
 
-- "apresUtilisation" : Liste ordonnée d'actions à effectuer après chaque utilisation, adaptées à la machine, par exemple :
-  • Imprimante 3D → Retirer la pièce imprimée du plateau • Penser à retirer et jeter les supports • Nettoyer le plateau avec un grattoir et de l'alcool isopropylique • Éteindre la machine
-  • Découpeuse laser → Retirez la pièce • Aspirez les résidus • Vérifiez le système de ventilation • Fermez le couvercle • Éteignez
-  • Résine → Retirez la pièce avec gants • Nettoyez la cuve • Rangez la résine à l'abri de la lumière • Éliminez les déchets selon la procédure déchets chimiques de l'établissement
-  • Adapte précisément à la machine réelle.
+- "apresUtilisation" : Actions à effectuer après chaque utilisation, adaptées à la machine. Format OBLIGATOIRE — chaque action sur sa propre ligne, numérotée ainsi :
+1/ texte
+2/ texte
+3/ texte
+Par exemple pour une imprimante 3D :
+1/ Retirer la pièce imprimée du plateau
+2/ Penser à retirer et jeter les supports
+3/ Nettoyer le plateau avec un grattoir et de l'alcool isopropylique
+4/ Éteindre la machine
+Adapte précisément à la machine réelle.
 
 Langue : français. Ton : direct, pratique, sans fioriture.`,
       }]
