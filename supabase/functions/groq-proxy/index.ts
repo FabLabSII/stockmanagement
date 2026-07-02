@@ -221,7 +221,7 @@ ${partialContent ? `\nContenu déjà renseigné (à enrichir sans le supprimer) 
 RÈGLES DE RÉDACTION STRICTES :
 - Mode impératif uniquement : "Retirez", "Vérifiez", "Lancez" — jamais "il est recommandé de", "il est important de", "il est également"
 - Format listes à puces (•) ou étapes numérotées — pas de longs paragraphes
-- Cite le logiciel réel de cette machine (ex : Bambu Studio pour Bambu Lab, LightBurn pour xTool/découpeuse laser, Fusion 360 ou VCarve pour CNC, ChiTuBox pour résine...)
+- Cite le logiciel réel de cette machine (ex : Bambu Studio pour Bambu Lab, LightBurn pour xTool/découpeuse laser, Fusion 360 ou VCarve pour CNC, OrcaSlicer pour résine...)
 - Nomme le référent FabLab, jamais "un adulte ou un professionnel"
 - Zéro langue de bois, zéro redondance, zéro remplissage
 - Ne jamais mentionner de formulaire de suivi, de feuille d'émargement ou de registre d'utilisation
