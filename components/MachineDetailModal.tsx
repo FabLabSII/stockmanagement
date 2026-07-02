@@ -22,7 +22,7 @@ const MachineDetailModal: React.FC<MachineDetailModalProps> = ({ isOpen, machine
   if (!isOpen || !machine) return null;
 
   const photos = machine.images?.length ? machine.images : machine.image ? [machine.image] : [];
-  const status = STATUS_STYLE[machine.status];
+  const status = STATUS_STYLE[machine.status] ?? STATUS_STYLE[MachineStatus.OPERATIONAL];
 
   const prevPhoto = () => setPhotoIndex(i => (i - 1 + photos.length) % photos.length);
   const nextPhoto = () => setPhotoIndex(i => (i + 1) % photos.length);
