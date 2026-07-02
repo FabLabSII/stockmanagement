@@ -283,22 +283,30 @@ Langue : français. Ton : direct, pratique, sans fioriture.`,
     }
     if (responseFormat) body.response_format = responseFormat
 
-    const groqRes = await fetch(GROQ_API_URL, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${groqKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    })
-
-    if (!groqRes.ok) {
-      const errText = await groqRes.text()
-      throw new Error(`Erreur Groq : ${errText}`)
+    const callGroq = async (retries = 2): Promise<string> => {
+      const groqRes = await fetch(GROQ_API_URL, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${groqKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
+      if (!groqRes.ok) {
+        const errText = await groqRes.text()
+        if (groqRes.status === 429 && retries > 0) {
+          const match = errText.match(/try again in (\d+\.?\d*)s/)
+          const waitMs = match ? Math.ceil(parseFloat(match[1]) * 1000) + 500 : 20000
+          await new Promise(r => setTimeout(r, waitMs))
+          return callGroq(retries - 1)
+        }
+        throw new Error(`Erreur Groq : ${errText}`)
+      }
+      const data = await groqRes.json()
+      return data.choices[0]?.message?.content ?? ''
     }
 
-    const data = await groqRes.json()
-    const content = data.choices[0]?.message?.content ?? ''
+    const content = await callGroq()
 
     return new Response(JSON.stringify({ content }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
