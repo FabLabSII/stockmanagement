@@ -140,8 +140,8 @@ const MachineDetailModal: React.FC<MachineDetailModalProps> = ({ isOpen, machine
                   {structured ? (
                     <div className="space-y-2">
                       {GUIDE_SECTIONS.map(s => {
-                        const raw = structured[s.key];
-                        const content = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.join('\n') : String(raw ?? '');
+                        const raw = structured[s.key] as unknown;
+                        const content = typeof raw === 'string' ? raw : Array.isArray(raw) ? (raw as string[]).join('\n') : String(raw ?? '');
                         if (!content.trim()) return null;
                         return (
                           <div key={s.key} className={`rounded-xl border p-3 ${SECTION_BG[s.color]}`}>
