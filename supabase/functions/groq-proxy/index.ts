@@ -196,8 +196,8 @@ ${context}`
           role: 'system',
           content: systemPrompt,
         },
-        // Historique de la conversation (maximum 20 messages)
-        ...history.slice(-20),
+        // Historique de la conversation (maximum 4 messages = 2 derniers échanges)
+        ...history.slice(-4),
         // Question courante
         { role: 'user', content: query },
       ]
