@@ -21,7 +21,7 @@ export default defineConfig(() => {
           name: 'FabStock SII',
           short_name: 'FabStock',
           description: 'Portail de gestion de stock et de parc machines du FabLab SII',
-          theme_color: '#4f46e5',
+          theme_color: '#E8175D',
           background_color: '#0a0c10',
           display: 'standalone',
           orientation: 'portrait',

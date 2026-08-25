@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { AppSettings, TeamMember } from '../types';
-import { Mail, ArrowRight, Loader2, AlertCircle, Lock, CheckCircle2, Cpu } from 'lucide-react';
+import { Mail, ArrowRight, Loader2, AlertCircle, Lock, CheckCircle2 } from 'lucide-react';
 
 interface LoginScreenProps {
   settings: AppSettings;
@@ -148,10 +148,14 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onOpenSettings, sup
 
           <div className="pt-12 pb-8 px-10 text-center">
             <div className="flex justify-center mb-6">
-              <div className="w-16 h-16 bg-gradient-to-br from-indigo-500 to-blue-700 rounded-2xl flex items-center justify-center shadow-xl">
-                <Cpu className="w-8 h-8 text-white" />
-              </div>
+              <img
+                src="/logo-lgb.png"
+                alt="Lycée Georges Brassens — Évry-Courcouronnes"
+                className="w-52 h-auto"
+              />
             </div>
+            {/* Filet aux trois couleurs du lycée */}
+            <div className="mx-auto mb-6 h-0.5 w-24 rounded-full bg-gradient-to-r from-lgb-pink via-lgb-orange to-lgb-green" />
             <h1 className="text-2xl font-black text-white italic uppercase tracking-tight">
               SII <span className="text-indigo-400">FABSTOCK</span>
             </h1>

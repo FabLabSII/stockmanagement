@@ -61,10 +61,14 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, onChangeView, currentUse
         md:translate-x-0
       `}
     >
-      <div className="p-6 flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-black text-white tracking-tighter flex items-center gap-2">
-            <span className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white text-lg font-mono">S</span>
+      <div className="p-6 pb-4 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <img
+            src="/logo-lgb.png"
+            alt="Lycée Georges Brassens — Évry-Courcouronnes"
+            className="w-36 h-auto mb-4"
+          />
+          <h1 className="text-2xl font-black text-white tracking-tighter">
             SII <span className="text-indigo-400">FABSTOCK</span>
           </h1>
           <p className="text-[9px] text-slate-500 mt-2 font-bold uppercase tracking-wider leading-tight">
@@ -78,6 +82,9 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, onChangeView, currentUse
           <X className="w-4 h-4" />
         </button>
       </div>
+
+      {/* Filet aux trois couleurs du lycée */}
+      <div className="mx-6 mb-4 h-0.5 rounded-full bg-gradient-to-r from-lgb-pink via-lgb-orange to-lgb-green" />
 
       <nav className="flex-1 px-4 overflow-y-auto custom-scrollbar pb-4">
         {NAV_GROUPS.map((group, gi) => (

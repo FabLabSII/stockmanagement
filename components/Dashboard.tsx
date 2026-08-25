@@ -27,7 +27,12 @@ interface DashboardProps {
   supabase?: SupabaseClient;
 }
 
-const COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f59e0b', '#10b981', '#3b82f6', '#94a3b8'];
+// Palette catégorielle de la charte LGB — ordre fixe, jamais recyclé.
+// Slot 1 = rose de marque #E8175D, slot 3 = orange LGB #F7941D.
+// Validée sur fond blanc : écart CVD adjacent min ΔE 10.8, vision normale 19.5.
+// #F7941D est sous 3:1 vs le blanc — admis car chaque part porte son libellé
+// et sa valeur dans la légende (règle de relief).
+const COLORS = ['#E8175D', '#0369A1', '#F7941D', '#047857', '#7C3AED', '#A16207', '#0891B2', '#4D7C0F'];
 
 // Abbreviations for long category labels on bar charts
 const CAT_SHORT: Record<string, string> = {
@@ -61,8 +66,11 @@ const Dashboard: React.FC<DashboardProps> = ({
   // ── Camembert : références ou quantités par catégorie ────────────────────
   const categoryData = useMemo(() =>
     Object.values(Category)
-      .map(cat => ({
+      // La couleur est fixée sur la catégorie elle-même, avant le filtre : une
+      // catégorie garde sa teinte même si les autres disparaissent du camembert.
+      .map((cat, idx) => ({
         name: cat,
+        fill: COLORS[idx % COLORS.length],
         value: pieMode === 'refs'
           ? items.filter(i => i.category === cat).length
           : items.filter(i => i.category === cat).reduce((sum, i) => sum + i.quantity, 0),
@@ -244,7 +252,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie data={categoryData} cx="50%" cy="50%" innerRadius={50} outerRadius={70} paddingAngle={4} dataKey="value">
-                      {categoryData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                      {categoryData.map((entry, i) => <Cell key={i} fill={entry.fill} />)}
                     </Pie>
                     <Tooltip formatter={(val, name) => [
                       `${val} ${pieMode === 'refs' ? 'référence(s)' : 'unité(s)'}`, name
@@ -255,7 +263,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               <div className="grid grid-cols-2 gap-1.5 mt-2">
                 {categoryData.map((entry, i) => (
                   <div key={i} className="flex items-center gap-2 text-xs text-slate-600">
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: entry.fill }} />
                     <span className="truncate">{entry.name}</span>
                     <span className="text-slate-400 ml-auto font-mono font-bold">{entry.value}</span>
                   </div>
@@ -391,8 +399,10 @@ const Dashboard: React.FC<DashboardProps> = ({
                     iconSize={8}
                     wrapperStyle={{ fontSize: 11 }}
                   />
+                  {/* Couleurs sémantiques (entrée/sortie), pas catégorielles :
+                      elles suivent emerald-500 / rose-600 du reste de l'interface. */}
                   <Bar dataKey="Ajouts"   fill="#10b981" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="Retraits" fill="#f43f5e" radius={[3, 3, 0, 0]} />
+                  <Bar dataKey="Retraits" fill="#DC2626" radius={[3, 3, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

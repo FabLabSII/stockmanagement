@@ -4,12 +4,47 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SII | FabStock - Gestion de Stock FabLab</title>
-    <meta name="theme-color" content="#4f46e5" />
+    <meta name="theme-color" content="#E8175D" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="FabStock" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      // Charte graphique Lycée Georges Brassens (Évry-Courcouronnes).
+      // Couleurs reprises à l'identique du portail orientSTI2D :
+      //   rose #E8175D · orange #F7941D · vert #C4D600 · rose foncé #C01050
+      //
+      // `indigo` est remappé sur le rose LGB : les 230 classes indigo-* existantes
+      // deviennent la couleur de marque sans toucher aux composants.
+      // `rose` est remappé sur le rouge Tailwind : sans ça, les actions destructives
+      // (rose-600 #F43F5E) seraient visuellement confondues avec la marque.
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              indigo: {
+                50:  '#FFF1F5', 100: '#FDE8EF', 200: '#FBC9DC', 300: '#F79FBF',
+                400: '#F2669A', 500: '#ED3B77', 600: '#E8175D', 700: '#C01050',
+                800: '#990C40', 900: '#7A0A33', 950: '#4D0620',
+              },
+              rose: {
+                50:  '#FEF2F2', 100: '#FEE2E2', 200: '#FECACA', 300: '#FCA5A5',
+                400: '#F87171', 500: '#EF4444', 600: '#DC2626', 700: '#B91C1C',
+                800: '#991B1B', 900: '#7F1D1D', 950: '#450A0A',
+              },
+              lgb: {
+                pink:      '#E8175D',
+                pinkDark:  '#C01050',
+                pinkLight: '#FDE8EF',
+                orange:    '#F7941D',
+                green:     '#C4D600',
+              },
+            },
+          },
+        },
+      };
+    </script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&display=swap" rel="stylesheet">
     <style>
       body {
