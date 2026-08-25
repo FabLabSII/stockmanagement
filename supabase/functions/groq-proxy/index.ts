@@ -278,8 +278,15 @@ Langue : français. Ton : direct, pratique, sans fioriture.`,
       throw new Error('Action inconnue')
     }
 
+    // Les modèles Llama ont été décommissionnés par Groq (llama-3.3-70b-versatile le
+    // 2026-08-16, les llama-3.1 avant). Remplaçant recommandé par Groq : GPT OSS 120B.
+    // `reasoning_effort: 'low'` est indispensable : gpt-oss est un modèle à raisonnement
+    // et, laissé par défaut, il consomme ~200 tokens de réflexion par appel — le free
+    // tier est plafonné à 8 000 TPM. En 'low' on retombe à ~15, et les réponses restent
+    // en français (en 'medium' il repasse spontanément à l'anglais sur les champs JSON).
     const body: Record<string, unknown> = {
-      model: 'llama-3.1-8b-instant',
+      model: 'openai/gpt-oss-120b',
+      reasoning_effort: 'low',
       messages,
     }
     if (responseFormat) body.response_format = responseFormat

@@ -75,7 +75,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({
         </div>
         <div className="flex-1">
           <h2 className="font-bold text-slate-800">FabAssistant</h2>
-          <p className="text-xs text-slate-500">Propulsé par Groq — Llama 3.1</p>
+          <p className="text-xs text-slate-500">Propulsé par Groq — GPT-OSS 120B</p>
         </div>
         {hasHistory && (
           <button

@@ -179,7 +179,8 @@ passe d'application Gmail.
 ## 7. Assistant IA — Groq Cloud
 
 **Fournisseur** : Groq (`https://console.groq.com`)
-**Modèle** : `llama-3.3-70b-versatile`
+**Modèle** : `openai/gpt-oss-120b` (`reasoning_effort: 'low'`) — depuis le 2026-08-25,
+en remplacement des modèles Llama décommissionnés par Groq
 **Fichier client** : `services/groqService.ts`
 **Edge Function proxy** : `supabase/functions/groq-proxy/index.ts`
 **Clé API** : stockée comme secret Supabase (`GROQ_API_KEY`) — jamais dans le bundle JS
