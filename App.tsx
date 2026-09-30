@@ -175,7 +175,8 @@ const App: React.FC = () => {
     ...(project ? { project } : {})
   });
 
-  const handleUpdateQuantity = (id: string, delta: number, project?: string) => {
+  // `opened` : le mouvement concerne une unité entamée (sinon une unité non entamée)
+  const handleUpdateQuantity = (id: string, delta: number, project?: string, opened = false) => {
     if (!currentUser?.canManageStock) return;
     const updatedItems = items.map(item => {
       if (item.id === id) {
@@ -191,7 +192,12 @@ const App: React.FC = () => {
         if (delta < 0 && item.quantity > item.minQuantity && newQuantity <= item.minQuantity && newQuantity > 0) {
           notifyLowStock(notifRecipients, item.name, newQuantity, item.minQuantity, settings, actor);
         }
-        return { ...item, quantity: newQuantity, lastUpdated: new Date().toISOString().split('T')[0], history: [...item.history, historyEntry] };
+        const prevOpened = item.openedQuantity ?? (item.isOpened ? 1 : 0);
+        const newOpened = Math.max(0, Math.min(newQuantity, opened ? prevOpened + delta : prevOpened));
+        const openedFields = (item.openedQuantity !== undefined || newOpened !== prevOpened || opened)
+          ? { openedQuantity: newOpened, isOpened: newOpened > 0 }
+          : {};
+        return { ...item, quantity: newQuantity, ...openedFields, lastUpdated: new Date().toISOString().split('T')[0], history: [...item.history, historyEntry] };
       }
       return item;
     });
@@ -202,11 +208,13 @@ const App: React.FC = () => {
     setItems(items.map(i => i.id === updatedItem.id ? updatedItem : i));
   };
 
-  const handleToggleOpened = (id: string) =>
+  // Entamer une unité : bascule une unité non entamée vers les entamées (quantité totale inchangée)
+  const handleOpenUnit = (id: string) =>
     setItems(items.map(item => {
       if (item.id !== id) return item;
-      const newOpened = !item.isOpened;
-      return { ...item, isOpened: newOpened, openedQuantity: newOpened ? (item.openedQuantity || 1) : 0 };
+      const opened = Math.min(item.quantity, item.openedQuantity ?? (item.isOpened ? 1 : 0));
+      if (opened >= item.quantity) return item;
+      return { ...item, isOpened: true, openedQuantity: opened + 1, lastUpdated: new Date().toISOString().split('T')[0] };
     }));
 
   const handleAddItem = (newItemData: Omit<InventoryItem, 'id' | 'lastUpdated' | 'history'>) => {
@@ -392,7 +400,7 @@ const App: React.FC = () => {
         </div>
         <div className="flex-1 overflow-y-auto custom-scrollbar pr-1 md:pr-2">
             {currentView === 'dashboard' && <Dashboard items={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} onChangeView={setCurrentView} supabase={supabase ?? undefined} />}
-            {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} onToggleOpened={handleToggleOpened} currentUser={currentUser} />}
+            {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} onOpenUnit={handleOpenUnit} currentUser={currentUser} />}
             {currentView === 'loans' && <LoanPanel loans={loans} items={items} members={teamMembers} currentUser={currentUser} onAddLoan={handleAddLoan} onReturnLoan={handleReturnLoan} />}
             {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} printerStatuses={printerStatuses} />}
             {currentView === 'orders' && <OrderPanel items={items} />}
