@@ -20,6 +20,7 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All');
   const [pendingUpdate, setPendingUpdate] = useState<{ itemId: string; delta: number; opened: boolean } | null>(null);
   const [pendingProject, setPendingProject] = useState('');
+  const [stateTab, setStateTab] = useState<'sealed' | 'opened'>('sealed');
 
   const filteredItems = useMemo(() => {
     return items.filter(item => {
@@ -47,6 +48,10 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
     if (opened > 0) result.push({ item, opened: true, count: opened });
     return result;
   }), [filteredItems]);
+
+  const sealedRows = rows.filter(r => !r.opened);
+  const openedRows = rows.filter(r => r.opened);
+  const visibleRows = stateTab === 'opened' ? openedRows : sealedRows;
 
   const getStatus = (item: InventoryItem): StockStatus => {
     if (item.quantity === 0) return StockStatus.OUT_OF_STOCK;
@@ -186,6 +191,23 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
         </div>
       </div>
 
+      {/* Sous-onglets : non entamés / entamés */}
+      <div className="flex gap-1 px-6 border-b border-slate-100">
+        {([
+          { key: 'sealed', label: 'Non entamés', count: sealedRows.length, active: 'border-indigo-500 text-indigo-600', badge: 'bg-indigo-50 text-indigo-600' },
+          { key: 'opened', label: 'Entamés', count: openedRows.length, active: 'border-amber-500 text-amber-600', badge: 'bg-amber-100 text-amber-700' },
+        ] as const).map(tab => (
+          <button
+            key={tab.key}
+            onClick={() => setStateTab(tab.key)}
+            className={`flex items-center gap-2 px-4 py-3 -mb-px border-b-2 text-sm font-medium transition-colors ${stateTab === tab.key ? tab.active : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          >
+            {tab.label}
+            <span className={`px-1.5 py-0.5 rounded-full text-xs ${stateTab === tab.key ? tab.badge : 'bg-slate-100 text-slate-500'}`}>{tab.count}</span>
+          </button>
+        ))}
+      </div>
+
       {/* Table */}
       <div className="overflow-auto flex-1">
         <table className="w-full text-left text-sm text-slate-600">
@@ -200,8 +222,8 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {rows.length > 0 ? (
-              rows.map(({ item, opened, count }) => {
+            {visibleRows.length > 0 ? (
+              visibleRows.map(({ item, opened, count }) => {
                 const status = getStatus(item);
                 const canManage = currentUser.canManageStock;
                 const sealedCount = item.quantity - getOpenedCount(item);
@@ -330,7 +352,7 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
             ) : (
               <tr>
                 <td colSpan={6} className="px-6 py-12 text-center text-slate-400">
-                  Aucun élément trouvé.
+                  {stateTab === 'opened' ? 'Aucun article entamé.' : 'Aucun élément trouvé.'}
                 </td>
               </tr>
             )}
