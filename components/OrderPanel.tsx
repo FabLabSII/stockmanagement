@@ -1,28 +1,31 @@
 
 import React, { useMemo } from 'react';
 import { InventoryItem } from '../types';
-import { ShoppingCart, Download, CheckCircle, Printer, Info } from 'lucide-react';
+import { ShoppingCart, Download, CheckCircle, Printer, Info, ExternalLink, Truck } from 'lucide-react';
 import { printTable } from '../services/printService';
+import { needsOrder as isBelowMin, suggestedOrderQty, safePurchaseUrl } from '../services/stockUtils';
 
 interface OrderPanelProps {
   items: InventoryItem[];
+  // Affiché dans un sous-onglet de l'inventaire : sans bandeau explicatif
+  embedded?: boolean;
 }
 
-const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
-  const needsOrder = useMemo(() => items.filter(i => i.quantity <= i.minQuantity), [items]);
+const OrderPanel: React.FC<OrderPanelProps> = ({ items, embedded = false }) => {
+  const needsOrder = useMemo(() => items.filter(isBelowMin), [items]);
 
   const estimatedCost = useMemo(() =>
     needsOrder.reduce((sum, item) => {
-      const needed = Math.max(0, item.minQuantity * 2 - item.quantity);
+      const needed = suggestedOrderQty(item);
       return sum + needed * (item.pricePerUnit || 0);
     }, 0),
   [needsOrder]);
 
   const exportCSV = () => {
     const rows = [
-      ['Article', 'Catégorie', 'Marque', 'Variante', 'Référence', 'Stock actuel', 'Seuil min', 'Qté à commander', 'Prix unitaire (€)', 'Total estimé (€)', 'Emplacement'],
+      ['Article', 'Catégorie', 'Marque', 'Variante', 'Référence', 'Stock actuel', 'Seuil min', 'Qté à commander', 'Prix unitaire (€)', 'Total estimé (€)', 'Fournisseur', 'Lien d\'achat', 'Délai (j)', 'Emplacement'],
       ...needsOrder.map(item => {
-        const needed = Math.max(0, item.minQuantity * 2 - item.quantity);
+        const needed = suggestedOrderQty(item);
         return [
           item.name,
           item.category,
@@ -34,6 +37,9 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
           String(needed),
           (item.pricePerUnit ?? 0).toFixed(2),
           (needed * (item.pricePerUnit || 0)).toFixed(2),
+          item.supplier || '',
+          safePurchaseUrl(item) || '',
+          item.leadTimeDays !== undefined ? String(item.leadTimeDays) : '',
           item.location
         ];
       })
@@ -51,14 +57,14 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
   return (
     <div className="space-y-6">
       {/* Explication du module */}
-      <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 flex items-start gap-3 text-sm text-blue-700">
+      {!embedded && <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 flex items-start gap-3 text-sm text-blue-700">
         <Info className="w-4 h-4 mt-0.5 shrink-0" />
         <div>
           <span className="font-bold">Bon de commande automatique —</span>{' '}
           Chaque article de l'inventaire dont la quantité est passée sous son seuil minimum apparaît ici.
           La liste est mise à jour en temps réel.
         </div>
-      </div>
+      </div>}
 
       <div className="grid grid-cols-3 gap-4">
         <div className="bg-white p-4 rounded-xl border border-rose-200 shadow-sm text-center">
@@ -94,10 +100,10 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
               <button
                 onClick={() => printTable(
                   'Bon de Commande',
-                  ['Article', 'Catégorie', 'Marque', 'Couleur', 'Réf.', 'Stock / Min', 'À commander', 'Prix unit. (€)', 'Coût estimé (€)', 'Emplacement'],
+                  ['Article', 'Catégorie', 'Marque', 'Couleur', 'Réf.', 'Stock / Min', 'À commander', 'Prix unit. (€)', 'Coût estimé (€)', 'Fournisseur', 'Délai (j)', 'Emplacement'],
                   [
                     ...needsOrder.map(item => {
-                      const needed = Math.max(0, item.minQuantity * 2 - item.quantity);
+                      const needed = suggestedOrderQty(item);
                       return [
                         item.name, item.category,
                         item.brand || '', item.color || '', item.reference || '',
@@ -105,10 +111,12 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
                         needed,
                         (item.pricePerUnit ?? 0).toFixed(2),
                         (needed * (item.pricePerUnit || 0)).toFixed(2),
+                        item.supplier || '',
+                        item.leadTimeDays ?? '',
                         item.location,
                       ];
                     }),
-                    ['TOTAL', '', '', '', '', estimatedCost.toFixed(2) + ' €', ''],
+                    ['TOTAL', '', '', '', '', '', '', '', estimatedCost.toFixed(2) + ' €', '', '', ''],
                   ]
                 )}
                 className="flex items-center gap-2 px-3 py-2 bg-slate-50 text-slate-700 rounded-lg hover:bg-slate-100 transition-colors font-medium border border-slate-200 text-sm">
@@ -131,6 +139,7 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
                 <tr>
                   <th className="px-6 py-4">Article</th>
                   <th className="px-6 py-4">Catégorie</th>
+                  <th className="px-6 py-4">Fournisseur</th>
                   <th className="px-6 py-4 text-center">Stock / Min</th>
                   <th className="px-6 py-4 text-center">À commander</th>
                   <th className="px-6 py-4 text-right">Coût estimé</th>
@@ -138,7 +147,7 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {needsOrder.map(item => {
-                  const needed = Math.max(0, item.minQuantity * 2 - item.quantity);
+                  const needed = suggestedOrderQty(item);
                   const cost = needed * (item.pricePerUnit || 0);
                   const isOut = item.quantity === 0;
                   return (
@@ -160,6 +169,24 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
                           {item.category}
                         </span>
                       </td>
+                      <td className="px-6 py-4">
+                        {item.supplier || safePurchaseUrl(item) ? (
+                          <div className="space-y-0.5">
+                            {item.supplier && <div className="font-medium text-slate-700">{item.supplier}</div>}
+                            {safePurchaseUrl(item) && (
+                              <a href={safePurchaseUrl(item)} target="_blank" rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline">
+                                Commander <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                            {item.leadTimeDays !== undefined && (
+                              <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                                <Truck className="w-3 h-3" /> {item.leadTimeDays} j de délai
+                              </div>
+                            )}
+                          </div>
+                        ) : <span className="text-slate-400 text-xs">Non renseigné</span>}
+                      </td>
                       <td className="px-6 py-4 text-center">
                         <span className={`font-mono font-bold ${isOut ? 'text-rose-600' : 'text-amber-600'}`}>{item.quantity}</span>
                         <span className="text-slate-400"> / {item.minQuantity}</span>
@@ -176,7 +203,7 @@ const OrderPanel: React.FC<OrderPanelProps> = ({ items }) => {
                   );
                 })}
                 <tr className="bg-slate-50 border-t-2 border-slate-200">
-                  <td colSpan={4} className="px-6 py-3 text-right font-bold text-slate-700">Total estimé :</td>
+                  <td colSpan={5} className="px-6 py-3 text-right font-bold text-slate-700">Total estimé :</td>
                   <td className="px-6 py-3 text-right font-black text-slate-900">{estimatedCost.toFixed(2)} €</td>
                 </tr>
               </tbody>

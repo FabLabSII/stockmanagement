@@ -24,3 +24,6 @@ yarn-debug.log*
 yarn-error.log*
 tools/.env.bambu
 tools/.token_cache
+
+# Claude Code (réglages locaux)
+.claude/settings.local.json

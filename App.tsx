@@ -17,10 +17,11 @@ import LoginScreen from './components/LoginScreen';
 import AIAssistant, { ChatUIMessage, CHAT_WELCOME } from './components/AIAssistant';
 import LoanPanel from './components/LoanPanel';
 import ReservationPanel from './components/ReservationPanel';
+import { createHistoryEntry, applyStockMovement, openUnit, applyCount, setOpenedLevel } from './services/stockUtils';
 import OrderPanel from './components/OrderPanel';
 import QRModal from './components/QRModal';
 import ScannerView from './components/ScannerView';
-import { InventoryItem, StockMovementType, StockHistoryEntry, TeamMember, Machine, MaintenanceTicket, MachineStatus, LoanRecord, Reservation, ReservationStatus, PrinterStatus } from './types';
+import { InventoryItem, StockMovementType, TeamMember, Machine, MaintenanceTicket, MachineStatus, LoanRecord, Reservation, ReservationStatus, PrinterStatus } from './types';
 import {
   byRole, findByName, BROADCAST_ROLES,
   notifyReservationConfirmed, notifyReservationCancelled, notifyReservationCreated, notifyReservationEnded,
@@ -168,21 +169,14 @@ const App: React.FC = () => {
     isDestructive: true
   });
 
-  const createHistoryEntry = (type: StockMovementType, change: number, remaining: number, user: string, project?: string): StockHistoryEntry => ({
-    id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
-    date: new Date().toISOString(),
-    type, quantityChange: change, remainingQuantity: remaining, user,
-    ...(project ? { project } : {})
-  });
-
   // `opened` : le mouvement concerne une unité entamée (sinon une unité non entamée)
   const handleUpdateQuantity = (id: string, delta: number, project?: string, opened = false) => {
     if (!currentUser?.canManageStock) return;
     const updatedItems = items.map(item => {
       if (item.id === id) {
-        const newQuantity = Math.max(0, item.quantity + delta);
-        if (newQuantity === item.quantity) return item;
-        const historyEntry = createHistoryEntry(delta > 0 ? StockMovementType.ADDITION : StockMovementType.REMOVAL, delta, newQuantity, currentUser.name, project);
+        const updated = applyStockMovement(item, delta, currentUser.name, project, opened);
+        if (updated === item) return item;
+        const newQuantity = updated.quantity;
         const notifRecipients = byRole(teamMembers, BROADCAST_ROLES).filter(m => m.id !== currentUser.id);
         const actor = currentUser.name;
 
@@ -192,12 +186,7 @@ const App: React.FC = () => {
         if (delta < 0 && item.quantity > item.minQuantity && newQuantity <= item.minQuantity && newQuantity > 0) {
           notifyLowStock(notifRecipients, item.name, newQuantity, item.minQuantity, settings, actor);
         }
-        const prevOpened = item.openedQuantity ?? (item.isOpened ? 1 : 0);
-        const newOpened = Math.max(0, Math.min(newQuantity, opened ? prevOpened + delta : prevOpened));
-        const openedFields = (item.openedQuantity !== undefined || newOpened !== prevOpened || opened)
-          ? { openedQuantity: newOpened, isOpened: newOpened > 0 }
-          : {};
-        return { ...item, quantity: newQuantity, ...openedFields, lastUpdated: new Date().toISOString().split('T')[0], history: [...item.history, historyEntry] };
+        return updated;
       }
       return item;
     });
@@ -210,12 +199,18 @@ const App: React.FC = () => {
 
   // Entamer une unité : bascule une unité non entamée vers les entamées (quantité totale inchangée)
   const handleOpenUnit = (id: string) =>
-    setItems(items.map(item => {
-      if (item.id !== id) return item;
-      const opened = Math.min(item.quantity, item.openedQuantity ?? (item.isOpened ? 1 : 0));
-      if (opened >= item.quantity) return item;
-      return { ...item, isOpened: true, openedQuantity: opened + 1, lastUpdated: new Date().toISOString().split('T')[0] };
-    }));
+    setItems(items.map(item => item.id === id ? openUnit(item) : item));
+
+  const handleSetOpenedLevel = (id: string, pct: number) => {
+    if (!currentUser?.canManageStock) return;
+    setItems(items.map(item => item.id === id ? setOpenedLevel(item, pct) : item));
+  };
+
+  // Inventaire physique : applique les quantités comptées (id → quantité)
+  const handleApplyCounts = (counts: Record<string, number>) => {
+    if (!currentUser?.canManageStock) return;
+    setItems(items.map(item => counts[item.id] !== undefined ? applyCount(item, counts[item.id], currentUser.name) : item));
+  };
 
   const handleAddItem = (newItemData: Omit<InventoryItem, 'id' | 'lastUpdated' | 'history'>) => {
     if (!currentUser) return;
@@ -400,7 +395,7 @@ const App: React.FC = () => {
         </div>
         <div className="flex-1 overflow-y-auto custom-scrollbar pr-1 md:pr-2">
             {currentView === 'dashboard' && <Dashboard items={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} onChangeView={setCurrentView} supabase={supabase ?? undefined} />}
-            {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} onOpenUnit={handleOpenUnit} currentUser={currentUser} />}
+            {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} onOpenUnit={handleOpenUnit} onApplyCounts={handleApplyCounts} onSetOpenedLevel={handleSetOpenedLevel} currentUser={currentUser} />}
             {currentView === 'loans' && <LoanPanel loans={loans} items={items} members={teamMembers} currentUser={currentUser} onAddLoan={handleAddLoan} onReturnLoan={handleReturnLoan} />}
             {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} printerStatuses={printerStatuses} />}
             {currentView === 'orders' && <OrderPanel items={items} />}

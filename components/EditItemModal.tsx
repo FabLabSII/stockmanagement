@@ -24,7 +24,11 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (formData.id) {
-      onSave(formData as InventoryItem);
+      const saved = { ...formData } as InventoryItem;
+      // Plus d'unité entamée : niveau restant et date d'ouverture n'ont plus de sens
+      if (!saved.openedQuantity) { delete saved.openedLevel; delete saved.openedAt; }
+      else if (!saved.openedAt) saved.openedAt = new Date().toISOString();
+      onSave(saved);
       onClose();
     }
   };
@@ -56,7 +60,7 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
                 <label className="text-sm font-medium text-slate-700">Catégorie</label>
                 <select 
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
-                  value={formData.category}
+                  value={formData.category ?? ''}
                   onChange={(e) => setFormData({...formData, category: e.target.value as Category})}
                 >
                   {Object.values(Category).map(cat => (
@@ -116,7 +120,7 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
                   type="number"
                   min="0"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-slate-50"
-                  value={formData.quantity}
+                  value={formData.quantity ?? ''}
                   disabled
                   title="Utilisez les boutons + et - dans la liste pour ajuster le stock."
                 />
@@ -136,13 +140,28 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
                   }}
                 />
               </div>
+              {(formData.openedQuantity ?? 0) > 0 && (
+                <div className="space-y-1">
+                  <label className="text-sm font-medium text-slate-700">Niveau restant (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    placeholder="?"
+                    title="Niveau restant moyen des unités entamées"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    value={formData.openedLevel ?? ''}
+                    onChange={(e) => setFormData({ ...formData, openedLevel: e.target.value === '' ? undefined : Math.min(100, Math.max(0, parseInt(e.target.value) || 0)) })}
+                  />
+                </div>
+              )}
               <div className="space-y-1">
                 <label className="text-sm font-medium text-slate-700">Min. Alert</label>
                 <input 
                   type="number" 
                   min="0"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
-                  value={formData.minQuantity}
+                  value={formData.minQuantity ?? ''}
                   onChange={(e) => setFormData({...formData, minQuantity: parseInt(e.target.value) || 0})}
                 />
               </div>
@@ -153,7 +172,7 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
                   min="0" 
                   step="0.01"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
-                  value={formData.pricePerUnit}
+                  value={formData.pricePerUnit ?? ''}
                   onChange={(e) => setFormData({...formData, pricePerUnit: parseFloat(e.target.value) || 0})}
                 />
               </div>
@@ -161,7 +180,7 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
                 <label className="text-sm font-medium text-slate-700">Emplacement</label>
                 <select 
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
-                  value={formData.location}
+                  value={formData.location ?? ''}
                   onChange={(e) => setFormData({...formData, location: e.target.value})}
                 >
                   {Object.values(FabLabLocation).map(loc => (
@@ -170,6 +189,79 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
                 </select>
               </div>
             </div>
+
+            <fieldset className="pt-4 border-t border-slate-100 space-y-3">
+              <legend className="text-xs font-bold text-slate-400 uppercase tracking-widest">Conservation</legend>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <label className="text-sm font-medium text-slate-700">Date de péremption</label>
+                  <input
+                    type="date"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    value={formData.expiryDate || ''}
+                    onChange={(e) => setFormData({...formData, expiryDate: e.target.value || undefined})}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-sm font-medium text-slate-700">À utiliser après ouverture sous (jours)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="ex: 30 pour une résine"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    value={formData.maxOpenDays ?? ''}
+                    onChange={(e) => setFormData({...formData, maxOpenDays: e.target.value === '' ? undefined : Math.max(1, parseInt(e.target.value) || 1)})}
+                  />
+                </div>
+                {(formData.openedQuantity ?? 0) > 0 && (
+                  <div className="space-y-1">
+                    <label className="text-sm font-medium text-slate-700">Entamé depuis le</label>
+                    <input
+                      type="date"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                      value={formData.openedAt ? formData.openedAt.slice(0, 10) : ''}
+                      onChange={(e) => setFormData({...formData, openedAt: e.target.value ? new Date(e.target.value + 'T12:00:00').toISOString() : undefined})}
+                    />
+                  </div>
+                )}
+              </div>
+            </fieldset>
+
+            <fieldset className="pt-4 border-t border-slate-100 space-y-3">
+              <legend className="text-xs font-bold text-slate-400 uppercase tracking-widest">Approvisionnement</legend>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <label className="text-sm font-medium text-slate-700">Fournisseur</label>
+                  <input
+                    type="text"
+                    placeholder="ex: Amazon, RS, Conrad…"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    value={formData.supplier || ''}
+                    onChange={(e) => setFormData({...formData, supplier: e.target.value})}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-sm font-medium text-slate-700">Lien d'achat</label>
+                  <input
+                    type="url"
+                    placeholder="https://…"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    value={formData.purchaseUrl || ''}
+                    onChange={(e) => setFormData({...formData, purchaseUrl: e.target.value})}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-sm font-medium text-slate-700">Délai de livraison (jours)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    value={formData.leadTimeDays ?? ''}
+                    onChange={(e) => setFormData({...formData, leadTimeDays: e.target.value === '' ? undefined : Math.max(0, parseInt(e.target.value) || 0)})}
+                  />
+                </div>
+              </div>
+            </fieldset>
 
             <div className="pt-4 flex justify-end gap-3 border-t border-slate-100 mt-6">
               <button type="button" onClick={onClose} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors font-medium">

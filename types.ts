@@ -54,6 +54,19 @@ export interface InventoryItem {
   color?: string;
   reference?: string;
   openedQuantity?: number;
+  // Niveau restant moyen des unités entamées, en % (bobine, flacon…)
+  openedLevel?: number;
+  // Conservation : date d'ouverture de la plus ancienne unité entamée (ISO),
+  // date de péremption (AAAA-MM-JJ) et durée max une fois ouvert (jours)
+  openedAt?: string;
+  expiryDate?: string;
+  maxOpenDays?: number;
+  // Approvisionnement
+  supplier?: string;
+  purchaseUrl?: string;
+  leadTimeDays?: number;
+  // Inventaire physique : date ISO du dernier comptage
+  lastCountedAt?: string;
   history: StockHistoryEntry[];
 }
 

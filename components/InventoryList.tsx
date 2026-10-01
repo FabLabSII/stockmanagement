@@ -1,8 +1,14 @@
 
 import React, { useState, useMemo } from 'react';
 import { InventoryItem, Category, StockStatus, TeamMember } from '../types';
-import { Search, Filter, Plus, Minus, AlertTriangle, CheckCircle, PackageX, History, Trash2, Lock, Pencil, Download, QrCode, Printer, PackageOpen } from 'lucide-react';
+import { Search, Filter, Plus, Minus, AlertTriangle, CheckCircle, PackageX, History, Trash2, Lock, Pencil, Download, QrCode, Printer, PackageOpen, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { printTable } from '../services/printService';
+import { getOpenedCount, needsOrder, needsRecount, daysUntilStockout, consumedInWindow, isDormant, lastMovementDate, daysSince, CONSUMPTION_WINDOW_DAYS, equivalentUnits, LOW_LEVEL_PCT,
+  expiryStatus, daysUntilExpiry, openedSinceDays, openedTooLong, hasConservationAlert,
+  getStockStatus, matchesStatusFilter, sortItems, StatusFilter, SortKey } from '../services/stockUtils';
+import OrderPanel from './OrderPanel';
+import StockCountPanel from './StockCountPanel';
+import ProjectConsumptionPanel from './ProjectConsumptionPanel';
 
 interface InventoryListProps {
   items: InventoryItem[];
@@ -12,18 +18,22 @@ interface InventoryListProps {
   onEditItem?: (item: InventoryItem) => void;
   onShowQR?: (item: InventoryItem) => void;
   onOpenUnit?: (id: string) => void;
+  onApplyCounts?: (counts: Record<string, number>) => void;
+  onSetOpenedLevel?: (id: string, pct: number) => void;
   currentUser: TeamMember;
 }
 
-const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, onDeleteItem, onViewHistory, onEditItem, onShowQR, onOpenUnit, currentUser }) => {
+const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, onDeleteItem, onViewHistory, onEditItem, onShowQR, onOpenUnit, onApplyCounts, onSetOpenedLevel, currentUser }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All');
   const [pendingUpdate, setPendingUpdate] = useState<{ itemId: string; delta: number; opened: boolean } | null>(null);
   const [pendingProject, setPendingProject] = useState('');
-  const [stateTab, setStateTab] = useState<'sealed' | 'opened'>('sealed');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' } | null>(null);
+  const [stateTab, setStateTab] = useState<'sealed' | 'opened' | 'order' | 'count' | 'projects'>('sealed');
 
   const filteredItems = useMemo(() => {
-    return items.filter(item => {
+    const filtered = items.filter(item => {
       const searchLower = searchTerm.toLowerCase();
       const matchesSearch = item.name.toLowerCase().includes(searchLower) ||
                             item.description.toLowerCase().includes(searchLower) ||
@@ -31,13 +41,24 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                             (item.color || '').toLowerCase().includes(searchLower) ||
                             (item.reference || '').toLowerCase().includes(searchLower);
       const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
-      return matchesSearch && matchesCategory;
+      return matchesSearch && matchesCategory && matchesStatusFilter(item, statusFilter);
     });
-  }, [items, searchTerm, selectedCategory]);
+    return sort ? sortItems(filtered, sort.key, sort.dir) : filtered;
+  }, [items, searchTerm, selectedCategory, statusFilter, sort]);
 
-  // Nombre d'unités entamées (compat. anciens articles n'ayant que le booléen isOpened)
-  const getOpenedCount = (item: InventoryItem) =>
-    Math.min(item.quantity, item.openedQuantity ?? (item.isOpened ? 1 : 0));
+  // Clic sur un en-tête : tri croissant, puis décroissant, puis ordre d'origine
+  const toggleSort = (key: SortKey) => setSort(s =>
+    s?.key !== key ? { key, dir: 'asc' } : s.dir === 'asc' ? { key, dir: 'desc' } : null);
+
+  const sortHeader = (k: SortKey, label: string, className = '') => (
+    <th className={`px-6 py-4 ${className}`} aria-sort={sort?.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button onClick={() => toggleSort(k)} className="inline-flex items-center gap-1 hover:text-indigo-600 transition-colors">
+        {label}
+        {sort?.key !== k ? <ArrowUpDown className="w-3 h-3 opacity-30" />
+          : sort.dir === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />}
+      </button>
+    </th>
+  );
 
   // Une ligne par état : non entamés, puis entamés (si l'article en a)
   const rows = useMemo(() => filteredItems.flatMap(item => {
@@ -53,11 +74,8 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
   const openedRows = rows.filter(r => r.opened);
   const visibleRows = stateTab === 'opened' ? openedRows : sealedRows;
 
-  const getStatus = (item: InventoryItem): StockStatus => {
-    if (item.quantity === 0) return StockStatus.OUT_OF_STOCK;
-    if (item.quantity <= item.minQuantity) return StockStatus.LOW_STOCK;
-    return StockStatus.IN_STOCK;
-  };
+  const getStatus = getStockStatus;
+
 
   const getStatusColor = (status: StockStatus) => {
     switch (status) {
@@ -117,6 +135,14 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
               {(() => {
                 const n = filteredItems.reduce((s, i) => s + getOpenedCount(i), 0);
                 return n > 0 ? <span className="text-amber-500"> · {n} entamée{n > 1 ? 's' : ''}</span> : null;
+              })()}
+              {(() => {
+                const c = filteredItems.filter(i => hasConservationAlert(i)).length;
+                return c > 0 ? <span className="text-rose-500" title="Périmés, bientôt périmés ou ouverts depuis trop longtemps"> · {c} alerte{c > 1 ? 's' : ''} conservation</span> : null;
+              })()}
+              {(() => {
+                const d = filteredItems.filter(i => isDormant(i)).length;
+                return d > 0 ? <span title="Aucun mouvement depuis 6 mois"> · {d} dormant{d > 1 ? 's' : ''}</span> : null;
               })()}
             </p>
           </div>
@@ -187,36 +213,70 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                 ))}
               </select>
             </div>
+
+            <div className="relative">
+              <Filter className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
+              <select
+                aria-label="Filtrer par statut"
+                className="pl-10 pr-8 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none bg-white w-full sm:w-44"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+              >
+                <option value="all">Tous statuts</option>
+                <option value={StockStatus.IN_STOCK}>{StockStatus.IN_STOCK}</option>
+                <option value={StockStatus.LOW_STOCK}>{StockStatus.LOW_STOCK}</option>
+                <option value={StockStatus.OUT_OF_STOCK}>{StockStatus.OUT_OF_STOCK}</option>
+                <option value="conservation">Alertes conservation</option>
+                <option value="dormant">Dormants</option>
+              </select>
+            </div>
           </div>
         </div>
       </div>
 
       {/* Sous-onglets : non entamés / entamés */}
-      <div className="flex gap-1 px-6 border-b border-slate-100">
+      <div className="flex gap-1 px-6 border-b border-slate-100 overflow-x-auto">
         {([
           { key: 'sealed', label: 'Non entamés', count: sealedRows.length, active: 'border-indigo-500 text-indigo-600', badge: 'bg-indigo-50 text-indigo-600' },
           { key: 'opened', label: 'Entamés', count: openedRows.length, active: 'border-amber-500 text-amber-600', badge: 'bg-amber-100 text-amber-700' },
+          { key: 'order', label: 'À commander', count: filteredItems.filter(needsOrder).length, active: 'border-rose-500 text-rose-600', badge: 'bg-rose-100 text-rose-700' },
+          ...(currentUser.canManageStock && onApplyCounts
+            ? [{ key: 'count', label: 'Comptage', count: filteredItems.filter(i => needsRecount(i)).length, active: 'border-blue-500 text-blue-600', badge: 'bg-blue-100 text-blue-700' }] as const
+            : []),
+          { key: 'projects', label: 'Par projet', count: null, active: 'border-violet-500 text-violet-600', badge: '' },
         ] as const).map(tab => (
           <button
             key={tab.key}
             onClick={() => setStateTab(tab.key)}
-            className={`flex items-center gap-2 px-4 py-3 -mb-px border-b-2 text-sm font-medium transition-colors ${stateTab === tab.key ? tab.active : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+            className={`flex items-center gap-2 px-4 py-3 -mb-px border-b-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${stateTab === tab.key ? tab.active : 'border-transparent text-slate-500 hover:text-slate-700'}`}
           >
             {tab.label}
-            <span className={`px-1.5 py-0.5 rounded-full text-xs ${stateTab === tab.key ? tab.badge : 'bg-slate-100 text-slate-500'}`}>{tab.count}</span>
+            {tab.count !== null && <span className={`px-1.5 py-0.5 rounded-full text-xs ${stateTab === tab.key ? tab.badge : 'bg-slate-100 text-slate-500'}`}>{tab.count}</span>}
           </button>
         ))}
       </div>
 
-      {/* Table */}
+      {stateTab === 'projects' ? (
+        <div className="flex-1 min-h-0">
+          <ProjectConsumptionPanel items={filteredItems} />
+        </div>
+      ) : stateTab === 'count' && onApplyCounts ? (
+        <div className="flex-1 min-h-0">
+          <StockCountPanel items={filteredItems} onApplyCounts={onApplyCounts} />
+        </div>
+      ) : stateTab === 'order' ? (
+        <div className="overflow-auto flex-1 p-6 bg-slate-50/50">
+          <OrderPanel items={filteredItems} embedded />
+        </div>
+      ) : (
       <div className="overflow-auto flex-1">
         <table className="w-full text-left text-sm text-slate-600">
           <thead className="bg-slate-50 text-slate-700 font-semibold sticky top-0 z-10">
             <tr>
-              <th className="px-6 py-4">Nom</th>
-              <th className="px-6 py-4">Catégorie</th>
-              <th className="px-6 py-4">Emplacement</th>
-              <th className="px-6 py-4 text-center">Quantité</th>
+              {sortHeader('name', 'Nom')}
+              {sortHeader('category', 'Catégorie')}
+              {sortHeader('location', 'Emplacement')}
+              {sortHeader('quantity', 'Quantité', 'text-center')}
               <th className="px-6 py-4">Statut</th>
               <th className="px-6 py-4 text-right">Actions</th>
             </tr>
@@ -227,6 +287,12 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                 const status = getStatus(item);
                 const canManage = currentUser.canManageStock;
                 const sealedCount = item.quantity - getOpenedCount(item);
+                const stockout = daysUntilStockout(item);
+                const consumed = consumedInWindow(item);
+                const dormant = isDormant(item);
+                const expiry = expiryStatus(item);
+                const expiryDays = daysUntilExpiry(item);
+                const openDays = opened ? openedSinceDays(item) : null;
 
                 return (
                   <tr key={`${item.id}-${opened ? 'opened' : 'sealed'}`} className={`transition-colors group ${opened ? 'bg-amber-50/40 hover:bg-amber-50' : 'hover:bg-slate-50'}`}>
@@ -240,6 +306,35 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                         {opened && (
                           <span className="px-1.5 py-0.5 bg-amber-100 text-amber-700 text-xs rounded-full border border-amber-200">
                             Entamé
+                          </span>
+                        )}
+                        {opened && item.openedLevel !== undefined && item.openedLevel <= LOW_LEVEL_PCT && (
+                          <span className="px-1.5 py-0.5 bg-rose-50 text-rose-600 text-xs rounded-full border border-rose-200">
+                            Presque vide
+                          </span>
+                        )}
+                        {expiry && (
+                          <span
+                            className={`px-1.5 py-0.5 text-xs rounded-full border ${expiry === 'expired' ? 'bg-rose-50 text-rose-600 border-rose-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}
+                            title={`Date de péremption : ${new Date(item.expiryDate + 'T00:00:00').toLocaleDateString('fr-FR')}`}
+                          >
+                            {expiry === 'expired' ? 'Périmé' : expiryDays === 0 ? "Périme aujourd'hui" : `Périme dans ${expiryDays} j`}
+                          </span>
+                        )}
+                        {openDays !== null && (
+                          <span
+                            className={`px-1.5 py-0.5 text-xs rounded-full border ${openedTooLong(item) ? 'bg-rose-50 text-rose-600 border-rose-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}
+                            title={item.maxOpenDays !== undefined ? `À utiliser dans les ${item.maxOpenDays} jours après ouverture` : undefined}
+                          >
+                            Ouvert depuis {openDays} j{openedTooLong(item) ? ` (max ${item.maxOpenDays})` : ''}
+                          </span>
+                        )}
+                        {dormant && (
+                          <span
+                            className="px-1.5 py-0.5 bg-slate-100 text-slate-500 text-xs rounded-full border border-slate-200"
+                            title={`Aucun mouvement depuis ${daysSince(lastMovementDate(item)!)} jours`}
+                          >
+                            Dormant
                           </span>
                         )}
                         {canManage && <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-50" />}
@@ -273,7 +368,33 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                         </button>
                         <div className="text-center min-w-[2rem]">
                           <span className={`font-mono font-medium ${opened ? 'text-amber-600' : ''}`}>{count}</span>
-                          {opened ? null : count !== item.quantity && (
+                          {opened ? (
+                            <div className="mt-1 flex items-center justify-center gap-1 whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                              <div
+                                className="w-10 h-1.5 bg-slate-200 rounded-full overflow-hidden"
+                                title={item.openedLevel !== undefined ? `≈ ${equivalentUnits(item).toFixed(1)} unités équivalentes en stock` : 'Niveau non renseigné'}
+                              >
+                                <div
+                                  className={`h-full ${(item.openedLevel ?? 100) <= LOW_LEVEL_PCT ? 'bg-rose-500' : 'bg-amber-500'}`}
+                                  style={{ width: `${item.openedLevel ?? 0}%` }}
+                                />
+                              </div>
+                              {canManage && onSetOpenedLevel ? (
+                                <select
+                                  aria-label={`Niveau restant de ${item.name}`}
+                                  className="text-[10px] bg-transparent text-slate-500 border-none p-0 cursor-pointer focus:ring-0"
+                                  value={item.openedLevel ?? ''}
+                                  onChange={e => e.target.value !== '' && onSetOpenedLevel(item.id, parseInt(e.target.value))}
+                                >
+                                  {item.openedLevel === undefined && <option value="">? %</option>}
+                                  {[100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 0].map(p => <option key={p} value={p}>{p} %</option>)}
+                                  {item.openedLevel !== undefined && item.openedLevel % 10 !== 0 && <option value={item.openedLevel}>{item.openedLevel} %</option>}
+                                </select>
+                              ) : (
+                                <span className="text-[10px] text-slate-500">{item.openedLevel !== undefined ? `${item.openedLevel} %` : '? %'}</span>
+                              )}
+                            </div>
+                          ) : count !== item.quantity && (
                             <div className="text-[10px] mt-0.5 leading-tight whitespace-nowrap text-slate-400">sur {item.quantity}</div>
                           )}
                         </div>
@@ -292,6 +413,14 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                         {getStatusIcon(status)}
                         {status}
                       </span>
+                      {stockout !== null && item.quantity > 0 && (
+                        <div
+                          className={`text-[11px] mt-1 whitespace-nowrap ${stockout <= Math.max(14, item.leadTimeDays ?? 0) ? 'text-amber-600 font-medium' : 'text-slate-400'}`}
+                          title={`${consumed} unité${consumed > 1 ? 's' : ''} sortie${consumed > 1 ? 's' : ''} sur ${CONSUMPTION_WINDOW_DAYS} jours`}
+                        >
+                          ≈ {stockout} j avant rupture
+                        </div>
+                      )}
                     </td>
                     <td className="px-6 py-4 text-right">
                        <div className="flex items-center justify-end gap-2">
@@ -359,6 +488,7 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
           </tbody>
         </table>
       </div>
+      )}
 
       {/* Modal projet */}
       {pendingUpdate && (
