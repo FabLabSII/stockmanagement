@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# FabStock SII — installation du pont Bambu Lab sur Raspberry Pi (Debian / Raspberry Pi OS)
+# Usage : sudo ./install.sh        (relançable sans risque pour mettre à jour)
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR=/opt/fabstock-bridge
+ENV_FILE=/etc/fabstock-bridge.env
+UNIT=fabstock-bridge.service
+
+if [[ $EUID -ne 0 ]]; then
+  echo "❌ À lancer avec sudo : sudo $0" >&2
+  exit 1
+fi
+
+echo "📦 Dépendances (paquets Debian, pas de pip)…"
+apt-get update -qq
+apt-get install -y -qq python3 python3-paho-mqtt python3-requests >/dev/null
+
+echo "📁 Script → $APP_DIR"
+install -d -m 755 "$APP_DIR"
+install -m 644 "$HERE/bambu_bridge.py" "$APP_DIR/bambu_bridge.py"
+
+if [[ ! -f $ENV_FILE ]]; then
+  echo "📝 Configuration à compléter → $ENV_FILE"
+  install -m 600 "$HERE/fabstock-bridge.env.example" "$ENV_FILE"
+  FRESH_CONFIG=1
+else
+  echo "📝 Configuration existante conservée ($ENV_FILE)"
+  FRESH_CONFIG=0
+fi
+
+echo "📝 Journaux limités à 50 Mo (préserve la carte microSD)"
+install -d /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/fabstock.conf <<'EOF'
+[Journal]
+SystemMaxUse=50M
+EOF
+systemctl restart systemd-journald
+
+echo "⚙️  Service systemd"
+install -m 644 "$HERE/$UNIT" "/etc/systemd/system/$UNIT"
+systemctl daemon-reload
+systemctl enable "$UNIT" >/dev/null
+
+if [[ $FRESH_CONFIG == 1 ]] || grep -q "A_REMPLIR" "$ENV_FILE"; then
+  cat <<EOF
+
+✋ Il reste à remplir la configuration :
+     sudo nano $ENV_FILE
+   puis vérifier et démarrer :
+     sudo $HERE/check.sh
+     sudo systemctl restart $UNIT
+EOF
+else
+  systemctl restart "$UNIT"
+  echo "✅ Pont (re)démarré. Suivre les journaux : journalctl -u $UNIT -f"
+fi

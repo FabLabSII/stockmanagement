@@ -191,3 +191,20 @@ describe('consommation par projet', () => {
     expect(consumptionByProject([pla], null, NOW).map(g => g.project)).toEqual(['Drone', 'Robot 1ère', NO_PROJECT]);
   });
 });
+
+import { isStatusStale, withStaleAsOffline } from './printerStatus';
+
+describe('statut des imprimantes (pont Raspberry)', () => {
+  const at = (minAgo: number, state = 'RUNNING') => ({
+    serial: 's', name: 'A1', state, percent: 40, remaining_min: 20, nozzle_temp: 220, bed_temp: 60,
+    updated_at: new Date(NOW.getTime() - minAgo * 60000).toISOString(),
+  });
+  it('considère un statut de plus de 3 min comme périmé', () => {
+    expect(isStatusStale(at(1), NOW.getTime())).toBe(false);
+    expect(isStatusStale(at(4), NOW.getTime())).toBe(true);
+  });
+  it('affiche OFFLINE au lieu d\'une impression fantôme', () => {
+    expect(withStaleAsOffline([at(4)], NOW.getTime())[0]).toMatchObject({ state: 'OFFLINE', percent: 0, remaining_min: 0 });
+    expect(withStaleAsOffline([at(1)], NOW.getTime())[0].state).toBe('RUNNING');
+  });
+});

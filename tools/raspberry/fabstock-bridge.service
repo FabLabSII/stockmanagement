@@ -1,0 +1,32 @@
+[Unit]
+Description=FabStock SII — pont Bambu Lab vers Supabase
+Documentation=https://github.com/FabLabSII/stockmanagement/tree/main/tools/raspberry
+Wants=network-online.target
+After=network-online.target time-sync.target
+# Pas de limite au nombre de redémarrages : le pont doit toujours revenir
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/fabstock-bridge.env
+ExecStart=/usr/bin/python3 -u /opt/fabstock-bridge/bambu_bridge.py
+Restart=always
+RestartSec=10
+
+# Utilisateur jetable sans droits, système en lecture seule
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=150M
+
+[Install]
+WantedBy=multi-user.target
