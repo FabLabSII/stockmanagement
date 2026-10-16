@@ -27,3 +27,7 @@ tools/.token_cache
 
 # Claude Code (réglages locaux)
 .claude/settings.local.json
+
+# Python
+__pycache__/
+*.pyc
