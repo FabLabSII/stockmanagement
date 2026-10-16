@@ -6,16 +6,16 @@ Prérequis : pip install paho-mqtt
 Aucun compte Bambu nécessaire — connexion directe à chaque imprimante sur le réseau local.
 Chaque imprimante est son propre broker MQTT : un client par machine.
 
-Credentials dans tools/.env.bambu :
-    BAMBU_SERIAL_1=00M09D540901302
+Credentials dans tools/.env.bambu (non versionné — ne jamais mettre les vraies valeurs ici) :
+    BAMBU_SERIAL_1=00M00A000000001
     BAMBU_NAME_1=Bambu A1 (FabLab)
-    BAMBU_IP_1=172.16.30.108
-    BAMBU_ACCESS_CODE_1=6b1251b9
+    BAMBU_IP_1=192.168.1.101
+    BAMBU_ACCESS_CODE_1=12345678
 
-    BAMBU_SERIAL_2=00M09D540901370
+    BAMBU_SERIAL_2=00M00A000000002
     BAMBU_NAME_2=Bambu X1C (FabLab)
-    BAMBU_IP_2=172.16.30.72
-    BAMBU_ACCESS_CODE_2=0b57bd74
+    BAMBU_IP_2=192.168.1.102
+    BAMBU_ACCESS_CODE_2=87654321
 
     # Rétrocompatibilité (1 seule imprimante) :
     BAMBU_SERIAL=...

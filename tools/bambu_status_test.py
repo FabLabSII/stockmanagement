@@ -211,7 +211,13 @@ def get_token() -> tuple[str, str]:
         except Exception:
             pass
 
-    # 3. Auth complète
+    # 3. Auth complète — impossible en CI (pas de saisie du code de vérification)
+    if CI_MODE:
+        raise SystemExit(
+            "❌ Token Bambu expiré et non renouvelable automatiquement.\n"
+            "   → En local : python tools/bambu_status_test.py (email + code reçu par mail),\n"
+            "     puis copier le contenu de tools/.token_cache dans le secret GitHub BAMBU_TOKEN_CACHE."
+        )
     return authenticate()
 
 
