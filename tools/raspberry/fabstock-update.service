@@ -1,0 +1,9 @@
+[Unit]
+Description=FabStock SII — mise à jour du pont Bambu depuis GitHub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Chemin du dépôt renseigné par install.sh
+ExecStart=@REPO@/tools/raspberry/update.sh

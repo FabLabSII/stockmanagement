@@ -45,8 +45,16 @@ systemctl restart systemd-journald
 
 echo "⚙️  Service systemd"
 install -m 644 "$HERE/$UNIT" "/etc/systemd/system/$UNIT"
+
+echo "🔄 Mise à jour automatique chaque nuit (fabstock-update.timer)"
+REPO="$(cd "$HERE/../.." && pwd)"
+sed "s#@REPO@#$REPO#" "$HERE/fabstock-update.service" > /etc/systemd/system/fabstock-update.service
+install -m 644 "$HERE/fabstock-update.timer" /etc/systemd/system/fabstock-update.timer
+chmod +x "$HERE/update.sh" "$HERE/check.sh" "$HERE/install.sh"
+
 systemctl daemon-reload
 systemctl enable "$UNIT" >/dev/null
+systemctl enable --now fabstock-update.timer >/dev/null
 
 if [[ $FRESH_CONFIG == 1 ]] || grep -q "A_REMPLIR" "$ENV_FILE"; then
   cat <<EOF

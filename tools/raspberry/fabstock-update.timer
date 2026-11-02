@@ -1,0 +1,11 @@
+[Unit]
+Description=FabStock SII — mise à jour nocturne du pont Bambu
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=30min
+# Rattrape la mise à jour si le Pi était éteint à 3 h 30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

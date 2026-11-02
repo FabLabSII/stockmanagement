@@ -12,6 +12,52 @@ Imprimantes (mode LAN) ──MQTT 8883, réseau du lycée──▶ Raspberry Pi 
 - Le service démarre avec le Pi et redémarre tout seul en cas de plantage ou de coupure réseau.
 - Si le Pi s'arrête, FabStock affiche « Pont FabLab hors ligne » au bout de 3 minutes.
 
+## Mise en route en une commande
+
+Sur le Pi (clavier et écran, ou SSH si déjà actif) :
+
+```bash
+sudo apt install -y git
+git clone https://github.com/FabLabSII/stockmanagement.git ~/stockmanagement   # si pas déjà fait
+cd ~/stockmanagement && git pull
+sudo tools/raspberry/setup-pi.sh
+```
+
+`setup-pi.sh` installe et configure tout, et peut être relancé sans risque :
+
+| | |
+|---|---|
+| Pont Bambu → Supabase | service lancé au démarrage, relancé en cas de plantage ou de coupure |
+| Mise à jour du pont | chaque nuit (3 h 30) depuis GitHub, seulement s'il y a du nouveau |
+| SSH | activé au démarrage ; `--ssh-key "…"` autorise la clé d'un PC |
+| Sécurité | correctifs Debian installés automatiquement |
+| Chien de garde | le Pi redémarre seul s'il se bloque |
+| Heure | synchronisée automatiquement (nécessaire au chiffrement) |
+
+Accès SSH depuis un PC du FabLab, puis passage aux clés uniquement :
+
+```bash
+ssh-copy-id lgbra@<IP-du-Pi>          # sur le PC (Windows : voir ci-dessous)
+ssh lgbra@<IP-du-Pi>                  # doit entrer sans mot de passe
+sudo ~/stockmanagement/tools/raspberry/setup-pi.sh --keys-only
+```
+
+Sous Windows (PowerShell), à la place de `ssh-copy-id` :
+
+```powershell
+ssh-keygen -t ed25519
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh lgbra@<IP-du-Pi> "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+```
+
+`--keys-only` refuse de s'appliquer tant qu'aucune clé n'est autorisée (pour ne pas perdre l'accès).
+Si la connexion SSH n'aboutit pas, le réseau isole peut-être les appareils (Wi-Fi) : brancher le PC
+et le Pi en filaire, ou demander à l'admin d'autoriser le port 22 entre eux.
+
+Mise à jour automatique : `journalctl -u fabstock-update` pour l'historique,
+`sudo systemctl start fabstock-update` pour la lancer tout de suite. Ne pas modifier à la main les
+fichiers du dossier `~/stockmanagement` : la mise à jour automatique s'arrêterait (elle le signale
+dans son journal).
+
 ## Fichiers
 
 | Fichier | Rôle |
@@ -20,7 +66,9 @@ Imprimantes (mode LAN) ──MQTT 8883, réseau du lycée──▶ Raspberry Pi 
 | `fabstock-bridge.service` | Service systemd, utilisateur sans droits, système en lecture seule |
 | `fabstock-bridge.env.example` | Modèle de configuration, copié dans `/etc/fabstock-bridge.env` |
 | `install.sh` | Installation et mise à jour (relançable) |
+| `setup-pi.sh` | Préparation complète du Pi (pont, SSH, mises à jour, chien de garde) |
 | `check.sh` | Diagnostic : IP du Pi, heure, Supabase, imprimantes |
+| `update.sh`, `fabstock-update.*` | Mise à jour nocturne depuis GitHub |
 
 ## Installation (peut se faire à la maison)
 
