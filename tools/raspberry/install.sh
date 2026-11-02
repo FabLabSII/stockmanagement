@@ -28,6 +28,11 @@ if [[ ! -f $ENV_FILE ]]; then
 else
   echo "📝 Configuration existante conservée ($ENV_FILE)"
   FRESH_CONFIG=0
+  # Mise à jour : ajoute les réglages apparus depuis (notifications), sans toucher aux valeurs existantes
+  if ! grep -q '^EMAILJS_SERVICE_ID=' "$ENV_FILE"; then
+    echo "📝 Ajout des réglages de notification (vides : à remplir pour les activer)"
+    { echo; sed -n '/^# Notifications/,/^#NOTIFY_RESERVER/p' "$HERE/fabstock-bridge.env.example"; } >> "$ENV_FILE"
+  fi
 fi
 
 echo "📝 Journaux limités à 50 Mo (préserve la carte microSD)"

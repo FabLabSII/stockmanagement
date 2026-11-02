@@ -1,0 +1,124 @@
+"""Tests du pont : python3 -m unittest tools/raspberry/test_bambu_bridge.py"""
+import sys
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import bambu_bridge as b  # noqa: E402
+
+T0 = datetime(2026, 11, 3, 14, 0, tzinfo=b.PARIS).timestamp()  # mardi 3 novembre 2026, 14 h à Paris
+
+
+def printer():
+    return b.PrinterState("A1SERIAL", "Bambu A1 (FabLab)", started=0)
+
+
+class EventDetection(unittest.TestCase):
+    def test_fin_d_impression(self):
+        p = printer()
+        p.merge({"gcode_state": "RUNNING", "subtask_name": "support_moteur", "gcode_start_time": str(int(T0))}, 1, wall=T0 + 60)
+        p.merge({"mc_percent": 50}, 2, wall=T0 + 3600)  # rapport partiel (A1) : pas d'événement
+        self.assertEqual(p.pop_events(), [])
+        p.merge({"gcode_state": "FINISH"}, 3, wall=T0 + 7500)
+        [e] = p.pop_events()
+        self.assertEqual((e["kind"], e["file"], e["started"], e["ended"]), ("finished", "support_moteur", T0, T0 + 7500))
+        p.merge({"gcode_state": "FINISH"}, 4, wall=T0 + 7600)  # répétitions : une seule notification
+        self.assertEqual(p.pop_events(), [])
+
+    def test_echec_et_annulation(self):
+        p = printer()
+        p.merge({"gcode_state": "RUNNING"}, 1, wall=T0)
+        p.merge({"gcode_state": "FAILED", "print_error": 0x0500C011}, 2, wall=T0 + 600)
+        self.assertEqual(p.pop_events()[0]["kind"], "failed")
+        p.merge({"gcode_state": "PREPARE", "print_error": 0}, 3, wall=T0 + 700)
+        p.merge({"gcode_state": "FAILED", "print_error": b.CANCELLED_ERROR}, 4, wall=T0 + 800)
+        self.assertEqual(p.pop_events()[0]["kind"], "cancelled")
+
+    def test_pas_d_evenement_au_demarrage_du_pont(self):
+        p = printer()
+        p.merge({"gcode_state": "FINISH"}, 1, wall=T0)
+        p.merge({"gcode_state": "FAILED"}, 2, wall=T0)
+        self.assertEqual(p.pop_events(), [])
+
+    def test_heure_de_debut_observee_si_l_imprimante_ne_la_donne_pas(self):
+        p = printer()
+        p.merge({"gcode_state": "RUNNING"}, 1, wall=T0)
+        p.merge({"gcode_state": "FINISH"}, 2, wall=T0 + 120)
+        self.assertEqual(p.pop_events()[0]["started"], T0)
+
+
+TEAM = [
+    {"id": "1", "name": "Farid Feiz", "email": "farid@lycee.fr", "role": "Admin"},
+    {"id": "2", "name": "Fahd Moutki", "email": "FAHD@lycee.fr", "role": "Admin"},
+    {"id": "3", "name": "Léa Martin", "email": "lea@lycee.fr", "role": "Élève"},
+    {"id": "4", "name": "Sans Mail", "email": "", "role": "Admin"},
+    {"id": "5", "name": "Tom Petit", "email": "tom@lycee.fr", "role": "Stagiaire"},
+]
+MACHINES = [
+    {"id": "m1", "name": "Bambu Lab A1", "model": "A1", "serialNumber": "A1SERIAL"},
+    {"id": "m2", "name": "Bambu Lab X1C", "model": "X1 Carbon"},
+]
+EVENT = {"kind": "finished", "serial": "A1SERIAL", "name": "Bambu A1 (FabLab)", "file": "piece",
+         "started": T0, "ended": T0 + 7200, "error": 0}
+
+
+def reservation(**over):
+    r = {"id": "r1", "machineId": "m1", "reservedBy": "léa martin", "reservedClass": "1ère STI2D",
+         "dateStart": "2026-11-03T13:30", "dateEnd": "2026-11-03T15:00", "status": "Confirmée"}
+    r.update(over)
+    return r
+
+
+class Recipients(unittest.TestCase):
+    def emails(self, **kw):
+        res = b.find_reservation(EVENT, MACHINES, kw.pop("res", []))
+        return sorted(m["email"].lower() for m in b.pick_recipients(EVENT, TEAM, res, **kw))
+
+    def test_admins_avec_email_dedoublonnes(self):
+        self.assertEqual(self.emails(roles={"Admin"}), ["fahd@lycee.fr", "farid@lycee.fr"])
+
+    def test_roles_configurables(self):
+        self.assertEqual(self.emails(roles={"Stagiaire"}), ["tom@lycee.fr"])
+
+    def test_personne_ayant_reserve(self):
+        self.assertIn("lea@lycee.fr", self.emails(roles={"Admin"}, res=[reservation()]))
+
+    def test_reservation_ignoree(self):
+        for r in (reservation(status="Annulée"), reservation(machineId="m2"),
+                  reservation(dateStart="2026-11-03T08:00", dateEnd="2026-11-03T10:00")):
+            self.assertNotIn("lea@lycee.fr", self.emails(roles={"Admin"}, res=[r]), r)
+        self.assertNotIn("lea@lycee.fr", self.emails(roles={"Admin"}, res=[reservation()], include_reserver=False))
+
+    def test_correspondance_par_nom_sans_numero_de_serie(self):
+        x1 = {**EVENT, "serial": "X1SERIAL", "name": "Bambu X1C (FabLab)"}
+        res = b.find_reservation(x1, MACHINES, [reservation(machineId="m2")])
+        self.assertTrue(b.machine_matches(MACHINES[1], "X1SERIAL", "Bambu X1C (FabLab)"))
+        people = b.pick_recipients(x1, TEAM, res, roles=set())
+        self.assertEqual([p["email"] for p in people], ["lea@lycee.fr"])
+
+    def test_dates(self):
+        self.assertEqual(b.parse_dt("2026-11-03T14:00").utcoffset().total_seconds(), 3600)  # heure d'hiver
+        self.assertEqual(b.parse_dt("2026-06-03T14:00").utcoffset().total_seconds(), 7200)  # heure d'été
+        self.assertEqual(b.parse_dt("2026-11-03T13:00:00Z").hour, 13)
+        self.assertIsNone(b.parse_dt(""))
+
+
+class MailContent(unittest.TestCase):
+    def test_fin(self):
+        c = b.format_event(EVENT, reservation())
+        self.assertEqual(c["subject"], "✅ Impression terminée — Bambu A1 (FabLab)")
+        self.assertIn("« piece »", c["message"])
+        self.assertIn("Début : 03/11/2026 14:00", c["details"])
+        self.assertIn("Durée : 2 h 00 min", c["details"])
+        self.assertIn("Réservation : léa martin (1ère STI2D)", c["details"])
+
+    def test_echec(self):
+        c = b.format_event({**EVENT, "kind": "failed", "error": 0x0500C011, "file": "", "started": None})
+        self.assertTrue(c["subject"].startswith("❌ Impression échouée"))
+        self.assertIn("Code erreur : 0x0500C011", c["details"])
+        self.assertNotIn("Durée", c["details"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,11 +17,16 @@ Configuration : variables d'environnement (fichier /etc/fabstock-bridge.env via 
     STALE_S=90          sans message depuis ce délai → imprimante OFFLINE
     HEARTBEAT_S=60      ré-écriture minimale même sans changement
     HTTPS_PROXY=...     si le réseau du lycée impose un proxy (lu par requests)
+    EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, EMAILJS_PRIVATE_KEY
+                        mail en fin / échec d'impression (vides : notifications désactivées)
+    NOTIFY_ROLES=Admin  rôles prévenus (séparés par des virgules) ; NOTIFY_RESERVER=0 pour ne pas
+                        prévenir la personne qui a réservé l'imprimante
 
 Usage :
     python3 bambu_bridge.py            # service permanent
     python3 bambu_bridge.py --check    # diagnostic réseau et configuration, puis quitte
     python3 bambu_bridge.py --check --env /etc/fabstock-bridge.env
+    python3 bambu_bridge.py --test-email --env /etc/fabstock-bridge.env   # mail d'essai aux admins
 """
 
 import json
@@ -32,7 +37,8 @@ import ssl
 import sys
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 
 import paho.mqtt.client as mqtt
 import requests
@@ -61,6 +67,16 @@ POLL_S = int(os.environ.get("POLL_S", "30"))
 STALE_S = int(os.environ.get("STALE_S", "90"))
 HEARTBEAT_S = int(os.environ.get("HEARTBEAT_S", "60"))
 SOURCE = "raspberry"
+
+# Notifications de fin / d'échec d'impression (EmailJS, comme le reste de FabStock)
+EMAILJS_API_URL = os.environ.get("EMAILJS_API_URL", "https://api.emailjs.com/api/v1.0/email/send")
+NOTIFY_ROLES = {r.strip() for r in os.environ.get("NOTIFY_ROLES", "Admin").split(",") if r.strip()}
+NOTIFY_RESERVER = os.environ.get("NOTIFY_RESERVER", "1") != "0"
+APP_URL = "https://fablabsii.web.app"
+PARIS = ZoneInfo("Europe/Paris")
+
+ACTIVE_STATES = {"PREPARE", "SLICING", "RUNNING", "PAUSED"}
+CANCELLED_ERROR = 0x0300400C  # print_error quand l'impression est annulée volontairement
 
 
 def log(msg: str):
@@ -100,12 +116,42 @@ class PrinterState:
         self.last_msg = 0.0          # time.monotonic() du dernier rapport
         self.last_pushed: dict | None = None
         self.last_push_at = 0.0
+        self.job_started: float | None = None   # heure (epoch) où l'impression a été vue en cours
+        self.events: list[dict] = []
         self.lock = threading.Lock()
 
-    def merge(self, report: dict, now: float):
+    def merge(self, report: dict, now: float, wall: float | None = None):
+        """Fusionne un rapport ; détecte la fin (FINISH) ou l'échec (FAILED) d'une impression vue en cours."""
+        wall = time.time() if wall is None else wall
         with self.lock:
+            before = self.data.get("gcode_state")
             self.data.update(report)
             self.last_msg = now
+            after = self.data.get("gcode_state")
+            if after in ACTIVE_STATES and self.job_started is None:
+                self.job_started = wall
+            if before in ACTIVE_STATES and after in ("FINISH", "FAILED"):
+                self.events.append(self._event(after, wall))
+                self.job_started = None
+
+    def _event(self, state: str, wall: float) -> dict:
+        d = self.data
+        error = int(d.get("print_error", 0) or 0)
+        kind = "finished" if state == "FINISH" else "cancelled" if error == CANCELLED_ERROR else "failed"
+        try:  # heure de début fournie par l'imprimante (epoch en secondes), sinon celle observée
+            started = float(d.get("gcode_start_time") or 0) or self.job_started
+        except (TypeError, ValueError):
+            started = self.job_started
+        return {
+            "kind": kind, "serial": self.serial, "name": self.name,
+            "file": (d.get("subtask_name") or d.get("gcode_file") or "").strip(),
+            "started": started, "ended": wall, "error": error,
+        }
+
+    def pop_events(self) -> list[dict]:
+        with self.lock:
+            events, self.events = self.events, []
+            return events
 
     def payload(self, now: float) -> dict | None:
         """Statut à écrire ; None pendant le délai de grâce du démarrage (pas encore de rapport)."""
@@ -149,9 +195,132 @@ class Supabase:
                               json=[{**row, "updated_at": stamp} for row in rows], timeout=15)
         r.raise_for_status()
 
+    def select_data(self, table: str) -> list[dict]:
+        """Tables FabStock (team, machines, reservations…) : une colonne JSON `data` par ligne."""
+        r = self.session.get(f"{self.url}/rest/v1/{table}?select=data", timeout=15)
+        r.raise_for_status()
+        return [row["data"] for row in r.json() if isinstance(row.get("data"), dict)]
+
     def ping(self):
         r = self.session.get(f"{self.url}/rest/v1/printer_status?select=serial&limit=1", timeout=15)
         r.raise_for_status()
+
+
+# ─── Notifications ────────────────────────────────────────────────────────────
+
+def parse_dt(value: str) -> datetime | None:
+    """Dates FabStock : ISO avec fuseau, ou heure locale sans fuseau (formulaires) → Europe/Paris."""
+    try:
+        d = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=PARIS)
+
+
+def machine_matches(machine: dict, serial: str, printer_name: str) -> bool:
+    """Même règle que FabStock : numéro de série, sinon au moins deux mots en commun."""
+    if machine.get("serialNumber"):
+        return machine["serialNumber"] == serial
+    words = lambda s: set(s.lower().replace("(", " ").replace(")", " ").split())
+    return len(words(f"{machine.get('name', '')} {machine.get('model', '')}") & words(printer_name)) >= 2
+
+
+def find_reservation(event: dict, machines: list[dict], reservations: list[dict]) -> dict | None:
+    """Réservation (non annulée) de cette imprimante qui chevauche l'impression."""
+    ended = datetime.fromtimestamp(event["ended"], timezone.utc)
+    started = datetime.fromtimestamp(event["started"], timezone.utc) if event.get("started") else ended - timedelta(hours=1)
+    ids = {m.get("id") for m in machines if machine_matches(m, event["serial"], event["name"])}
+    for r in reservations:
+        start, end = parse_dt(r.get("dateStart", "")), parse_dt(r.get("dateEnd", ""))
+        if r.get("machineId") in ids and r.get("status") != "Annulée" and start and end \
+                and start <= ended and end >= started:
+            return r
+    return None
+
+
+def pick_recipients(event: dict, team: list[dict], reservation: dict | None,
+                    roles=NOTIFY_ROLES, include_reserver=NOTIFY_RESERVER) -> list[dict]:
+    """Membres des rôles choisis + personne ayant réservé l'imprimante pendant l'impression."""
+    out = {}
+    for m in team:
+        if m.get("role") in roles and "@" in (m.get("email") or ""):
+            out[m["email"].lower()] = m
+    if include_reserver and reservation:
+        who = (reservation.get("reservedBy") or "").strip().lower()
+        member = next((m for m in team if (m.get("name") or "").strip().lower() == who), None)
+        if member and "@" in (member.get("email") or ""):
+            out[member["email"].lower()] = member
+    return list(out.values())
+
+
+def format_event(event: dict, reservation: dict | None = None) -> dict:
+    fmt = lambda ts: datetime.fromtimestamp(ts, PARIS).strftime("%d/%m/%Y %H:%M")
+    lines = [f"Imprimante : {event['name']}"]
+    if event["file"]:
+        lines.append(f"Fichier : {event['file']}")
+    if event.get("started"):
+        minutes = max(0, round((event["ended"] - event["started"]) / 60))
+        lines += [f"Début : {fmt(event['started'])}", f"Fin : {fmt(event['ended'])}",
+                  f"Durée : {minutes // 60} h {minutes % 60:02d} min"]
+    else:
+        lines.append(f"Fin : {fmt(event['ended'])}")
+    if reservation:
+        classe = f" ({reservation['reservedClass']})" if reservation.get("reservedClass") else ""
+        lines.append(f"Réservation : {reservation.get('reservedBy', '')}{classe}")
+    what = f"« {event['file']} »" if event["file"] else "en cours"
+    if event["kind"] == "finished":
+        return {"subject": f"✅ Impression terminée — {event['name']}",
+                "message": f"L'impression {what} est terminée sur {event['name']}. Pensez à retirer la pièce du plateau.",
+                "details": "\n".join(lines)}
+    lines.append(f"Code erreur : 0x{event['error']:08X}" if event["error"] else "Code erreur : non communiqué")
+    return {"subject": f"❌ Impression échouée — {event['name']}",
+            "message": f"L'impression {what} s'est arrêtée sur une erreur sur {event['name']}. Une vérification sur place est nécessaire.",
+            "details": "\n".join(lines)}
+
+
+class Notifier:
+    def __init__(self, supabase: Supabase, env=os.environ):
+        self.supabase = supabase
+        self.service = env.get("EMAILJS_SERVICE_ID", "").strip()
+        self.template = env.get("EMAILJS_TEMPLATE_ID", "").strip()
+        self.public = env.get("EMAILJS_PUBLIC_KEY", "").strip()
+        self.private = env.get("EMAILJS_PRIVATE_KEY", "").strip()
+        self.enabled = bool(self.service and self.template and self.public)
+
+    def send(self, to: dict, content: dict):
+        body = {
+            "service_id": self.service, "template_id": self.template, "user_id": self.public,
+            "template_params": {"to_name": to.get("name", ""), "to_email": to["email"], "app_url": APP_URL,
+                                "from_name": "FabStock SII", **content},
+        }
+        if self.private:
+            body["accessToken"] = self.private
+        r = requests.post(EMAILJS_API_URL, json=body, timeout=15)
+        if r.status_code != 200:
+            raise RuntimeError(f"EmailJS {r.status_code} : {r.text.strip()[:200]}")
+
+
+    def notify(self, event: dict):
+        label = {"finished": "terminée", "failed": "échouée", "cancelled": "annulée"}[event["kind"]]
+        log(f"🔔 [{event['name']}] impression {label}{' : ' + event['file'] if event['file'] else ''}")
+        if event["kind"] == "cancelled" or not self.enabled:
+            return  # annulation volontaire : personne à prévenir
+        try:
+            reservation = find_reservation(event, self.supabase.select_data("machines"),
+                                           self.supabase.select_data("reservations"))
+            people = pick_recipients(event, self.supabase.select_data("team"), reservation)
+        except requests.RequestException as e:
+            log(f"⚠️  Notification impossible (lecture de l'équipe) : {e}")
+            return
+        content = format_event(event, reservation)
+        sent = 0
+        for person in people:
+            try:
+                self.send(person, content)
+                sent += 1
+            except (requests.RequestException, RuntimeError) as e:
+                log(f"⚠️  Mail non envoyé à {person.get('name')} : {e}")
+        log(f"📧 [{event['name']}] {sent}/{len(people)} notification(s) envoyée(s)")
 
 
 # ─── MQTT ─────────────────────────────────────────────────────────────────────
@@ -204,7 +373,7 @@ def request_pushall(client: mqtt.Client, serial: str):
 
 # ─── Boucle principale ────────────────────────────────────────────────────────
 
-def run(printers: list[dict], supabase: Supabase, stop: threading.Event):
+def run(printers: list[dict], supabase: Supabase, stop: threading.Event, notifier: "Notifier | None" = None):
     started = time.monotonic()
     states = {p["serial"]: PrinterState(p["serial"], p["name"], started) for p in printers}
     clients = {}
@@ -224,6 +393,11 @@ def run(printers: list[dict], supabase: Supabase, stop: threading.Event):
                     if c.is_connected():
                         request_pushall(c, serial)
                 last_poll = now
+
+            for s in states.values():
+                for event in s.pop_events():
+                    if notifier:  # en arrière-plan : un envoi lent ne retarde pas les statuts
+                        threading.Thread(target=notifier.notify, args=(event,), daemon=True).start()
 
             due = []
             for s in states.values():
@@ -270,7 +444,42 @@ def check(printers: list[dict], supabase: Supabase | None) -> bool:
             print(f"   ✅ {p['name']} ({p['ip']}) joignable")
         except OSError as e:
             print(f"   ❌ {p['name']} ({p['ip']}) injoignable : {e}"); ok = False
+    print("── Notifications (EmailJS)")
+    notifier = Notifier(supabase) if supabase else None
+    if not notifier or not notifier.enabled:
+        print("   ⚪ désactivées (EMAILJS_SERVICE_ID / TEMPLATE_ID / PUBLIC_KEY non renseignés)")
+    else:
+        try:
+            team = supabase.select_data("team")
+            people = [m["name"] for m in team if m.get("role") in NOTIFY_ROLES and "@" in (m.get("email") or "")]
+            print(f"   ✅ configurées — destinataires ({', '.join(sorted(NOTIFY_ROLES))}) : {', '.join(people) or 'aucun ❗'}")
+            if NOTIFY_RESERVER:
+                print("      + la personne qui a réservé l'imprimante pendant l'impression")
+        except requests.RequestException as e:
+            print(f"   ❌ lecture de l'équipe impossible : {e}"); ok = False
     print("── Résultat :", "tout est prêt ✅" if ok else "à corriger ❌")
+    return ok
+
+
+def test_email(supabase: Supabase) -> bool:
+    """Envoie une notification d'exemple aux destinataires configurés (rôles)."""
+    notifier = Notifier(supabase)
+    if not notifier.enabled:
+        print("❌ EmailJS non configuré dans /etc/fabstock-bridge.env"); return False
+    now = time.time()
+    event = {"kind": "finished", "serial": "TEST", "name": "Imprimante de test", "file": "test_notification.3mf",
+             "started": now - 5400, "ended": now, "error": 0}
+    people = pick_recipients(event, supabase.select_data("team"), None, include_reserver=False)
+    content = format_event(event)
+    content["subject"] = "🧪 Test — " + content["subject"]
+    ok = bool(people)
+    for p in people:
+        try:
+            notifier.send(p, content); print(f"   ✅ envoyé à {p['name']} <{p['email']}>")
+        except (requests.RequestException, RuntimeError) as e:
+            print(f"   ❌ {p['name']} : {e}"); ok = False
+    if not people:
+        print("❌ aucun destinataire : aucun membre de rôle " + ", ".join(sorted(NOTIFY_ROLES)) + " avec un e-mail")
     return ok
 
 
@@ -279,6 +488,10 @@ def main():
     url, key = os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SERVICE_KEY", "")
     supabase = Supabase(url, key) if url and key else None
 
+    if "--test-email" in sys.argv:
+        if supabase is None:
+            raise SystemExit("❌ SUPABASE_URL / SUPABASE_SERVICE_KEY manquants")
+        sys.exit(0 if test_email(supabase) else 1)
     if "--check" in sys.argv:
         sys.exit(0 if check(printers, supabase) else 1)
     if supabase is None or not printers:
@@ -287,8 +500,10 @@ def main():
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    log(f"🚀 Pont FabStock démarré : {len(printers)} imprimante(s), statut toutes les {POLL_S} s")
-    run(printers, supabase, stop)
+    notifier = Notifier(supabase)
+    log(f"🚀 Pont FabStock démarré : {len(printers)} imprimante(s), statut toutes les {POLL_S} s, "
+        f"notifications {'activées' if notifier.enabled else 'désactivées'}")
+    run(printers, supabase, stop, notifier)
     log("👋 Arrêt du pont")
 
 

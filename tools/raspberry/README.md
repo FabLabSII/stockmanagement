@@ -64,6 +64,32 @@ Les imprimantes apparaîtront alors « Hors ligne » dans FabStock jusqu'au bran
 Demander à l'administrateur réseau des **IP fixes (réservations DHCP)** pour le Pi et pour les
 deux imprimantes : si l'IP d'une imprimante change, le pont ne la trouve plus.
 
+## Notifications de fin et d'échec d'impression
+
+Quand une impression se **termine** ou **échoue**, le pont envoie un mail (EmailJS, même modèle que
+le reste de FabStock) :
+
+- aux membres du rôle `Admin` (réglable avec `NOTIFY_ROLES=Admin,Membre`) ;
+- à la personne qui avait **réservé l'imprimante** dans FabStock pendant l'impression
+  (`NOTIFY_RESERVER=0` pour la désactiver). Elle est retrouvée par son nom dans l'équipe.
+
+Une impression **annulée** volontairement n'envoie rien. Le mail indique le fichier, l'heure de début
+et de fin, la durée, la réservation et, en cas d'échec, le code d'erreur de l'imprimante.
+
+Mise en route :
+
+1. EmailJS → *Account* → *Security* : cocher **Allow EmailJS API for non-browser applications**
+   (sinon EmailJS refuse les envois venant du Pi).
+2. Dans `/etc/fabstock-bridge.env`, remplir `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID` et
+   `EMAILJS_PUBLIC_KEY` (les mêmes que `VITE_EMAILJS_*` de FabStock), ainsi que `EMAILJS_PRIVATE_KEY`
+   (EmailJS → *Account* → *API keys*, clé privée).
+3. Vérifier : `sudo ./check.sh` liste les destinataires, puis `sudo ./check.sh --test-email` envoie
+   un mail d'essai.
+4. `sudo systemctl restart fabstock-bridge` : le journal affiche « notifications activées ».
+
+Le plan gratuit d'EmailJS est limité à 200 mails par mois : chaque impression envoie un mail par
+destinataire.
+
 ## Au quotidien
 
 ```bash
@@ -86,3 +112,6 @@ cd ~/stockmanagement && git pull && sudo tools/raspberry/install.sh
 | `déconnecté — nouvelle tentative automatique` | Imprimante éteinte ou hors réseau ; reconnexion automatique |
 | `Supabase injoignable` | Pas d'internet, proxy, ou clé `service_role` erronée |
 | Connecté mais aucun statut | Firmware récent : activer aussi le « mode développeur » sur l'imprimante |
+| `EmailJS 403 : API calls are disabled for non-browser applications` | Cocher l'option « non-browser applications » dans EmailJS (voir Notifications) |
+| `📧 … 0/N notification(s)` | Voir le message juste au-dessus ; `sudo ./check.sh --test-email` pour tester |
+| `Supabase injoignable : 401` | Clé publique (`anon`) au lieu de la clé secrète `service_role` |
