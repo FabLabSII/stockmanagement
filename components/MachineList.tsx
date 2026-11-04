@@ -11,6 +11,8 @@ const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
   PAUSED:  { label: 'En pause',      dot: 'bg-amber-400',                text: 'text-amber-600'   },
   FAILED:  { label: 'Erreur',        dot: 'bg-rose-400',                 text: 'text-rose-600'    },
   PREPARE: { label: 'Préparation',   dot: 'bg-violet-400 animate-pulse', text: 'text-violet-600'  },
+  SLICING: { label: 'Préparation',   dot: 'bg-violet-400 animate-pulse', text: 'text-violet-600'  },
+  INIT:    { label: 'Démarrage',     dot: 'bg-violet-400 animate-pulse', text: 'text-violet-600'  },
   OFFLINE: { label: 'Hors ligne',    dot: 'bg-slate-300',                text: 'text-slate-400'   },
 };
 
@@ -212,7 +214,7 @@ const MachineList: React.FC<MachineListProps> = ({
               {(() => {
                 const ps = matchPrinter(machine, printerStatuses);
                 if (!ps) return null;
-                const cfg = LIVE_CFG[ps.state] ?? LIVE_CFG.OFFLINE;
+                const cfg = LIVE_CFG[ps.state] ?? { label: ps.state, dot: 'bg-slate-400', text: 'text-slate-600' };
                 return (
                   <div className="flex items-center gap-1.5 mb-2">
                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot}`} />

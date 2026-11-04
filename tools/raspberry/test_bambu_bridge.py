@@ -41,6 +41,21 @@ class EventDetection(unittest.TestCase):
         p.merge({"gcode_state": "FAILED"}, 2, wall=T0)
         self.assertEqual(p.pop_events(), [])
 
+    def test_pause_puis_fin(self):
+        p = printer()
+        p.merge({"gcode_state": "RUNNING"}, 1, wall=T0)
+        p.merge({"gcode_state": "PAUSE"}, 2, wall=T0 + 60)   # vocabulaire réel des imprimantes Bambu
+        self.assertEqual(p.payload(3)["state"], "PAUSED")    # vocabulaire FabStock
+        p.merge({"gcode_state": "RUNNING"}, 4, wall=T0 + 120)
+        p.merge({"gcode_state": "FINISH"}, 5, wall=T0 + 600)
+        self.assertEqual([e["kind"] for e in p.pop_events()], ["finished"])
+
+    def test_pause_directement_suivie_d_un_echec(self):
+        p = printer()
+        p.merge({"gcode_state": "PAUSE"}, 1, wall=T0)
+        p.merge({"gcode_state": "FAILED", "print_error": 0x0300800A}, 2, wall=T0 + 60)
+        self.assertEqual(p.pop_events()[0]["kind"], "failed")
+
     def test_heure_de_debut_observee_si_l_imprimante_ne_la_donne_pas(self):
         p = printer()
         p.merge({"gcode_state": "RUNNING"}, 1, wall=T0)

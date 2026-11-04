@@ -17,12 +17,12 @@ import LoginScreen from './components/LoginScreen';
 import AIAssistant, { ChatUIMessage, CHAT_WELCOME } from './components/AIAssistant';
 import LoanPanel from './components/LoanPanel';
 import ReservationPanel from './components/ReservationPanel';
-import { withStaleAsOffline, useNow } from './services/printerStatus';
+import { usePrinterStatuses } from './services/printerStatus';
 import { createHistoryEntry, applyStockMovement, openUnit, applyCount, setOpenedLevel } from './services/stockUtils';
 import OrderPanel from './components/OrderPanel';
 import QRModal from './components/QRModal';
 import ScannerView from './components/ScannerView';
-import { InventoryItem, StockMovementType, TeamMember, Machine, MaintenanceTicket, MachineStatus, LoanRecord, Reservation, ReservationStatus, PrinterStatus } from './types';
+import { InventoryItem, StockMovementType, TeamMember, Machine, MaintenanceTicket, MachineStatus, LoanRecord, Reservation, ReservationStatus } from './types';
 import {
   byRole, findByName, BROADCAST_ROLES,
   notifyReservationConfirmed, notifyReservationCancelled, notifyReservationCreated, notifyReservationEnded,
@@ -62,10 +62,6 @@ const App: React.FC = () => {
   const [qrItem, setQrItem] = useState<InventoryItem | null>(null);
   const [qrMachine, setQrMachine] = useState<Machine | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [printerStatuses, setPrinterStatuses] = useState<PrinterStatus[]>([]);
-  const printerClock = useNow();
-  // Statut périmé (pont Raspberry arrêté) → OFFLINE, pour ne pas bloquer une réservation à tort
-  const livePrinterStatuses = withStaleAsOffline(printerStatuses, printerClock);
 
   // Gestion de l'authentification
   useEffect(() => {
@@ -132,25 +128,9 @@ const App: React.FC = () => {
     setChatMessages([{ id: Date.now().toString(), role: 'assistant', content: CHAT_WELCOME }]);
   };
 
-  // Statut live des imprimantes Bambu — attend l'auth pour satisfaire la RLS policy
-  useEffect(() => {
-    if (!supabase || !currentUser) return;
-    supabase.from('printer_status').select('*').then(({ data }) => {
-      if (data?.length) setPrinterStatuses(data);
-    });
-    const channel = supabase
-      .channel('app-printer-status')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'printer_status' }, (payload) => {
-        const updated = payload.new as PrinterStatus;
-        setPrinterStatuses(prev => {
-          const idx = prev.findIndex(p => p.serial === updated.serial);
-          if (idx >= 0) { const next = [...prev]; next[idx] = updated; return next; }
-          return [...prev, updated];
-        });
-      })
-      .subscribe();
-    return () => { channel.unsubscribe(); };
-  }, [supabase, currentUser?.id]);
+  // Statut live des imprimantes Bambu — attend l'auth pour satisfaire la RLS policy.
+  // Statut périmé (pont Raspberry arrêté) → OFFLINE, pour ne pas bloquer une réservation à tort.
+  const { live: livePrinterStatuses } = usePrinterStatuses(supabase, !!currentUser, 'app-printer-status');
 
   // Rappel J-1 : vérifie une fois par session les prêts à rendre demain
   const j1CheckedRef = useRef(false);

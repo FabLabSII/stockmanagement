@@ -75,7 +75,9 @@ NOTIFY_RESERVER = os.environ.get("NOTIFY_RESERVER", "1") != "0"
 APP_URL = "https://fablabsii.web.app"
 PARIS = ZoneInfo("Europe/Paris")
 
-ACTIVE_STATES = {"PREPARE", "SLICING", "RUNNING", "PAUSED"}
+ACTIVE_STATES = {"PREPARE", "SLICING", "RUNNING", "PAUSE", "PAUSED"}
+# Les imprimantes envoient « PAUSE » ; FabStock attend « PAUSED »
+STATE_ALIASES = {"PAUSE": "PAUSED"}
 CANCELLED_ERROR = 0x0300400C  # print_error quand l'impression est annulée volontairement
 
 
@@ -160,7 +162,8 @@ class PrinterState:
                 return None
             online = self.last_msg > 0 and now - self.last_msg < STALE_S
             d = self.data
-            state = (d.get("gcode_state") or "IDLE") if online else "OFFLINE"
+            raw = d.get("gcode_state") or "IDLE"
+            state = STATE_ALIASES.get(raw, raw) if online else "OFFLINE"
             return {
                 "serial": self.serial,
                 "name": self.name,

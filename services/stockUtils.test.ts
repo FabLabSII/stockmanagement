@@ -192,7 +192,7 @@ describe('consommation par projet', () => {
   });
 });
 
-import { isStatusStale, withStaleAsOffline } from './printerStatus';
+import { isStatusStale, withStaleAsOffline, measureSkew, upsertStatus } from './printerStatus';
 
 describe('statut des imprimantes (pont Raspberry)', () => {
   const at = (minAgo: number, state = 'RUNNING') => ({
@@ -206,5 +206,28 @@ describe('statut des imprimantes (pont Raspberry)', () => {
   it('affiche OFFLINE au lieu d\'une impression fantôme', () => {
     expect(withStaleAsOffline([at(4)], NOW.getTime())[0]).toMatchObject({ state: 'OFFLINE', percent: 0, remaining_min: 0 });
     expect(withStaleAsOffline([at(1)], NOW.getTime())[0].state).toBe('RUNNING');
+  });
+});
+
+describe('statut live robuste', () => {
+  const row = (serial: string, state = 'IDLE') => ({
+    serial, name: serial, state, percent: 0, remaining_min: 0, nozzle_temp: 0, bed_temp: 0, updated_at: NOW.toISOString(),
+  });
+  it('mesure le décalage d\'horloge de l\'appareil', () => {
+    expect(measureSkew(NOW.toISOString(), NOW.getTime() + 150_000)).toBe(150_000);   // appareil en avance de 2 min 30
+    expect(measureSkew(NOW.toISOString(), NOW.getTime() - 20_000)).toBe(-20_000);    // en retard
+    expect(measureSkew(NOW.toISOString(), NOW.getTime() + 3 * 3600_000)).toBeNull(); // aberrant : ignoré
+    expect(measureSkew('pas une date', NOW.getTime())).toBeNull();
+  });
+  it('un appareil en avance de 2 min 30 ne voit plus « hors ligne » à tort', () => {
+    const p = { ...row('A1'), updated_at: new Date(NOW.getTime() - 60_000).toISOString() }; // écrit il y a 60 s
+    const deviceNow = NOW.getTime() + 150_000;
+    expect(isStatusStale(p, deviceNow)).toBe(true);            // sans correction : 3 min 30 → hors ligne
+    expect(isStatusStale(p, deviceNow - 150_000)).toBe(false); // corrigé : 60 s
+  });
+  it('met à jour ou ajoute une imprimante', () => {
+    const list = [row('A1'), row('X1')];
+    expect(upsertStatus(list, row('X1', 'RUNNING')).map(p => p.state)).toEqual(['IDLE', 'RUNNING']);
+    expect(upsertStatus(list, row('P1'))).toHaveLength(3);
   });
 });

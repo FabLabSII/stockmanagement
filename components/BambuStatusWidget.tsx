@@ -1,18 +1,7 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { Printer, RefreshCw, WifiOff } from 'lucide-react';
-import { isStatusStale, withStaleAsOffline, useNow } from '../services/printerStatus';
-
-interface PrinterStatus {
-  serial: string;
-  name: string;
-  state: string;
-  percent: number;
-  remaining_min: number;
-  nozzle_temp: number;
-  bed_temp: number;
-  updated_at: string;
-}
+import { usePrinterStatuses } from '../services/printerStatus';
 
 const STATE_CFG: Record<string, { label: string; dot: string; text: string; bg: string }> = {
   IDLE:    { label: 'Libre',          dot: 'bg-emerald-400',              text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-100' },
@@ -21,8 +10,12 @@ const STATE_CFG: Record<string, { label: string; dot: string; text: string; bg: 
   PAUSED:  { label: 'En pause',       dot: 'bg-amber-400',                text: 'text-amber-700',   bg: 'bg-amber-50 border-amber-100'     },
   FAILED:  { label: 'Erreur',         dot: 'bg-rose-400',                 text: 'text-rose-700',    bg: 'bg-rose-50 border-rose-100'       },
   PREPARE: { label: 'Préparation',    dot: 'bg-violet-400 animate-pulse', text: 'text-violet-700',  bg: 'bg-violet-50 border-violet-100'   },
+  SLICING: { label: 'Préparation',    dot: 'bg-violet-400 animate-pulse', text: 'text-violet-700',  bg: 'bg-violet-50 border-violet-100'   },
+  INIT:    { label: 'Démarrage',      dot: 'bg-violet-400 animate-pulse', text: 'text-violet-700',  bg: 'bg-violet-50 border-violet-100'   },
   OFFLINE: { label: 'Hors ligne',     dot: 'bg-slate-300',                text: 'text-slate-400',   bg: 'bg-slate-50 border-slate-100'     },
 };
+// État que FabStock ne connaît pas encore : l'imprimante est en ligne, on affiche l'état brut
+const unknownCfg = (state: string) => ({ label: state, dot: 'bg-slate-400', text: 'text-slate-600', bg: 'bg-slate-50 border-slate-200' });
 
 interface BambuStatusWidgetProps {
   supabase: SupabaseClient;
@@ -30,46 +23,11 @@ interface BambuStatusWidgetProps {
 
 // Statuts écrits en continu par le pont Raspberry du FabLab (tools/raspberry), reçus en Realtime
 const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase }) => {
-  const [rows, setRows]             = useState<PrinterStatus[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
-  const now = useNow();
+  const { rows, live: printers, bridgeDown, lastUpdate, reload, refreshing } =
+    usePrinterStatuses(supabase, true, 'bambu-printer-status');
 
-  const reload = useCallback(async () => {
-    setRefreshing(true);
-    const { data } = await supabase.from('printer_status').select('*');
-    if (data) setRows(data);
-    setRefreshing(false);
-  }, [supabase]);
+  if (!rows.length || !lastUpdate) return null;
 
-  useEffect(() => {
-    reload();
-    const channel = supabase
-      .channel('bambu-printer-status')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'printer_status' },
-        (payload) => {
-          const updated = payload.new as PrinterStatus;
-          setRows(prev => {
-            const idx = prev.findIndex(p => p.serial === updated.serial);
-            if (idx >= 0) {
-              const next = [...prev];
-              next[idx] = updated;
-              return next;
-            }
-            return [...prev, updated];
-          });
-        }
-      )
-      .subscribe();
-    return () => { channel.unsubscribe(); };
-  }, [supabase, reload]);
-
-  if (!rows.length) return null;
-
-  const printers = withStaleAsOffline(rows, now);
-  const lastUpdate = new Date(Math.max(...rows.map(p => new Date(p.updated_at).getTime())));
-  const bridgeDown = rows.every(p => isStatusStale(p, now));
   const fmt = (d: Date) => d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
   return (
@@ -103,7 +61,7 @@ const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase }) => {
       {/* Cartes imprimantes */}
       <div className="flex flex-wrap gap-3">
         {printers.map(p => {
-            const cfg = STATE_CFG[p.state] ?? STATE_CFG.OFFLINE;
+            const cfg = STATE_CFG[p.state] ?? unknownCfg(p.state);
             return (
               <div key={p.serial}
                 className={`flex items-start gap-3 rounded-xl px-4 py-3 border min-w-[210px] flex-1 ${cfg.bg}`}>
