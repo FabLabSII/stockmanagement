@@ -195,3 +195,21 @@ class AccessCode(unittest.TestCase):
         self.assertEqual(c["subject"], "🔑 Code d'accès changé — Bambu A1 (FabLab)")
         self.assertIn("Depuis : 03/11/2026 14:00", c["details"])
         self.assertIn("FabStock → Machines", c["details"])
+
+
+class AccessCodesTable(unittest.TestCase):
+    def test_table_absente_puis_creee(self):
+        class R:
+            def __init__(self, code, body): self.status_code, self._b = code, body
+            text = property(lambda self: str(self._b))
+            def json(self): return self._b
+            def raise_for_status(self): pass
+        sb = b.Supabase("http://x", "k")
+        calls = []
+        replies = [R(404, "printer_access_codes absente"), R(200, [{"serial": "A", "access_code": "12345678"}])]
+        sb.session.get = lambda *a, **k: (calls.append(1), replies.pop(0))[1]
+        self.assertEqual(sb.access_codes(now=0), {})
+        self.assertEqual(sb.access_codes(now=60), {})           # pas de nouvelle requête avant une heure
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(sb.access_codes(now=3601)["A"]["access_code"], "12345678")  # migration appliquée entre-temps
+        self.assertTrue(sb.access_codes_table)

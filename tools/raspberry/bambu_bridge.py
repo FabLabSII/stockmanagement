@@ -255,19 +255,28 @@ class Supabase:
         r.raise_for_status()
 
     access_codes_table = True
+    access_codes_retry_at = 0.0
+    CODES_RETRY_S = 3600   # table absente : nouvelle vérification toutes les heures (migration appliquée plus tard)
 
-    def access_codes(self) -> dict[str, dict]:
+    def access_codes(self, now: float | None = None) -> dict[str, dict]:
         """Codes d'accès saisis dans FabStock : {serial: {access_code, updated_by, updated_at}}."""
-        if not self.access_codes_table:
+        now = time.monotonic() if now is None else now
+        if not self.access_codes_table and now < self.access_codes_retry_at:
             return {}
         r = self.session.get(f"{self.url}/rest/v1/printer_access_codes?select=serial,access_code,updated_by,updated_at",
                              timeout=15)
         if r.status_code == 404 or (r.status_code in (400, 401, 403) and "printer_access_codes" in r.text):
+            if self.access_codes_table:
+                log("ℹ️  Table printer_access_codes absente : appliquer la migration "
+                    "supabase/migrations/20261104150000_printer_access_codes.sql (codes saisis dans FabStock "
+                    "ignorés ; nouvelle vérification toutes les heures)")
             self.access_codes_table = False
-            log("ℹ️  Table printer_access_codes absente : appliquer la migration "
-                "supabase/migrations/20261104150000_printer_access_codes.sql (codes saisis dans FabStock ignorés)")
+            self.access_codes_retry_at = now + self.CODES_RETRY_S
             return {}
         r.raise_for_status()
+        if not self.access_codes_table:
+            log("✅ Table printer_access_codes disponible : codes saisis dans FabStock pris en compte")
+            self.access_codes_table = True
         return {row["serial"]: row for row in r.json() if row.get("serial") and row.get("access_code")}
 
     def select_data(self, table: str) -> list[dict]:
