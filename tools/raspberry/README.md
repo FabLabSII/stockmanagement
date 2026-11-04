@@ -161,6 +161,25 @@ Nécessite la migration `supabase/migrations/20261104120000_print_jobs.sql` (une
 Supabase → *SQL Editor*). Sans elle, le pont continue de fonctionner sans nom ni archive, et le signale
 une fois dans son journal.
 
+## Code d'accès régénéré sur une imprimante
+
+Le code d'accès LAN change dès qu'on le régénère sur l'écran de l'imprimante (ou qu'on désactive puis
+réactive le mode LAN). Le pont ne peut pas le deviner, mais tout se règle depuis FabStock, sans SSH :
+
+1. L'imprimante refuse le pont : FabStock affiche **« 🔑 Code d'accès changé »** (au lieu de « Hors ligne »)
+   et les Admin reçoivent un mail, une seule fois par incident.
+2. Un Admin lit le nouveau code sur l'écran de l'imprimante (paramètres réseau, mode LAN), puis le saisit
+   dans FabStock → *Machines* → bouton **« Saisir le code d'accès »** sur la fiche de l'imprimante.
+3. Le pont relit les codes chaque minute (`CODE_POLL_S`), se reconnecte seul et le statut revient.
+
+Le code est stocké dans la table Supabase `printer_access_codes` : seuls les Admin peuvent en enregistrer
+un (fonction `set_printer_access_code`), personne ne peut le relire depuis FabStock, seul le pont le lit
+(clé `service_role`). Un code saisi dans FabStock **prime** sur `BAMBU_ACCESS_CODE_n` de
+`/etc/fabstock-bridge.env`, qui ne sert plus qu'au premier démarrage.
+
+Nécessite la migration `supabase/migrations/20261104150000_printer_access_codes.sql` (après
+`20261104140000_team_emails_private.sql`). Sans elle, le pont fonctionne comme avant et le signale une fois.
+
 ## Au quotidien
 
 ```bash
@@ -179,7 +198,7 @@ cd ~/stockmanagement && git pull && sudo tools/raspberry/install.sh
 
 | Message dans les journaux | Cause probable |
 |---|---|
-| `connexion refusée (code 5 / 135) — code d'accès incorrect ?` | Code d'accès changé (il change quand on active/désactive le mode LAN) |
+| `connexion refusée (code 5) — code d'accès changé sur l'imprimante ?` | Code régénéré : le saisir dans FabStock → Machines (voir plus haut) |
 | `déconnecté — nouvelle tentative automatique` | Imprimante éteinte ou hors réseau ; reconnexion automatique |
 | `Supabase injoignable` | Pas d'internet, proxy, ou clé `service_role` erronée |
 | Connecté mais aucun statut | Firmware récent : activer aussi le « mode développeur » sur l'imprimante |

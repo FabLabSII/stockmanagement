@@ -16,6 +16,8 @@ Configuration : variables d'environnement (fichier /etc/fabstock-bridge.env via 
     POLL_S=30           demande de statut complet à chaque imprimante
     STALE_S=90          sans message depuis ce délai → imprimante OFFLINE
     HEARTBEAT_S=60      ré-écriture minimale même sans changement
+    CODE_POLL_S=60      relecture des codes d'accès saisis par les Admin dans FabStock (table
+                        printer_access_codes) : un nouveau code y remplace celui de ce fichier
     HTTPS_PROXY=...     si le réseau du lycée impose un proxy (lu par requests)
     EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, EMAILJS_PRIVATE_KEY
                         mail en fin / échec d'impression (vides : notifications désactivées)
@@ -65,6 +67,7 @@ if "--env" in sys.argv:
 
 MQTT_PORT = int(os.environ.get("BAMBU_MQTT_PORT", "8883"))
 POLL_S = int(os.environ.get("POLL_S", "30"))
+CODE_POLL_S = int(os.environ.get("CODE_POLL_S", "60"))   # relecture des codes d'accès saisis dans FabStock
 STALE_S = int(os.environ.get("STALE_S", "90"))
 HEARTBEAT_S = int(os.environ.get("HEARTBEAT_S", "60"))
 SOURCE = "raspberry"
@@ -80,6 +83,8 @@ ACTIVE_STATES = {"PREPARE", "SLICING", "RUNNING", "PAUSE", "PAUSED"}
 # Les imprimantes envoient « PAUSE » ; FabStock attend « PAUSED »
 STATE_ALIASES = {"PAUSE": "PAUSED"}
 CANCELLED_ERROR = 0x0300400C  # print_error quand l'impression est annulée volontairement
+AUTH_REFUSED = (4, 5, 134, 135)  # CONNACK MQTT : identifiants refusés → code d'accès changé
+AUTH_ERROR_STATE = "AUTH_ERROR"
 
 
 def log(msg: str):
@@ -132,7 +137,21 @@ class PrinterState:
         self.last_push_at = 0.0
         self.job_started: float | None = None   # heure (epoch) où l'impression a été vue en cours
         self.events: list[dict] = []
+        self.auth_error = False      # l'imprimante refuse le code d'accès
         self.lock = threading.Lock()
+
+    def set_auth_error(self, refused: bool, wall: float | None = None) -> bool:
+        """Code d'accès refusé / de nouveau accepté. Renvoie True si l'état change ;
+        un refus ajoute un événement « auth » (une seule alerte par incident)."""
+        with self.lock:
+            if refused == self.auth_error:
+                return False
+            self.auth_error = refused
+            if refused:
+                self.events.append({"kind": "auth", "serial": self.serial, "name": self.name,
+                                    "file": "", "started": None, "ended": time.time() if wall is None else wall,
+                                    "error": 0})
+            return True
 
     def merge(self, report: dict, now: float, wall: float | None = None):
         """Fusionne un rapport ; détecte la fin (FINISH) ou l'échec (FAILED) d'une impression vue en cours."""
@@ -170,6 +189,9 @@ class PrinterState:
     def payload(self, now: float) -> dict | None:
         """Statut à écrire ; None pendant le délai de grâce du démarrage (pas encore de rapport)."""
         with self.lock:
+            if self.auth_error:
+                return {"serial": self.serial, "name": self.name, "state": AUTH_ERROR_STATE, "percent": 0,
+                        "remaining_min": 0, "nozzle_temp": 0, "bed_temp": 0, "job_name": None, "source": SOURCE}
             if self.last_msg == 0 and now - self.started < STALE_S:
                 return None
             online = self.last_msg > 0 and now - self.last_msg < STALE_S
@@ -231,6 +253,22 @@ class Supabase:
             log("ℹ️  Table print_jobs absente : appliquer la migration supabase/migrations/20261104120000_print_jobs.sql")
             return
         r.raise_for_status()
+
+    access_codes_table = True
+
+    def access_codes(self) -> dict[str, dict]:
+        """Codes d'accès saisis dans FabStock : {serial: {access_code, updated_by, updated_at}}."""
+        if not self.access_codes_table:
+            return {}
+        r = self.session.get(f"{self.url}/rest/v1/printer_access_codes?select=serial,access_code,updated_by,updated_at",
+                             timeout=15)
+        if r.status_code == 404 or (r.status_code in (400, 401, 403) and "printer_access_codes" in r.text):
+            self.access_codes_table = False
+            log("ℹ️  Table printer_access_codes absente : appliquer la migration "
+                "supabase/migrations/20261104150000_printer_access_codes.sql (codes saisis dans FabStock ignorés)")
+            return {}
+        r.raise_for_status()
+        return {row["serial"]: row for row in r.json() if row.get("serial") and row.get("access_code")}
 
     def select_data(self, table: str) -> list[dict]:
         """Tables FabStock (team, machines, reservations…) : une colonne JSON `data` par ligne."""
@@ -319,6 +357,24 @@ def format_event(event: dict, reservation: dict | None = None) -> dict:
             "details": "\n".join(lines)}
 
 
+def format_auth(event: dict) -> dict:
+    """Alerte aux Admin : l'imprimante refuse le code d'accès (régénéré sur son écran)."""
+    since = datetime.fromtimestamp(event["ended"], PARIS).strftime("%d/%m/%Y %H:%M")
+    return {
+        "subject": f"🔑 Code d'accès changé — {event['name']}",
+        "message": (f"L'imprimante {event['name']} refuse la connexion du pont FabLab : son code d'accès a été "
+                    "régénéré. Son statut en direct et ses notifications de fin d'impression sont interrompus "
+                    "jusqu'à la saisie du nouveau code."),
+        "details": "\n".join([
+            f"Imprimante : {event['name']}",
+            f"Depuis : {since}",
+            "Étape 1 : sur l'écran de l'imprimante, paramètres réseau (mode LAN) → lire le code d'accès (8 caractères)",
+            "Étape 2 : FabStock → Machines → fiche de l'imprimante → « Saisir le code d'accès »",
+            "Ensuite : le pont se reconnecte seul, le statut revient en une minute environ",
+        ]),
+    }
+
+
 def archive_row(event: dict, reservation: dict | None) -> dict:
     iso = lambda ts: datetime.fromtimestamp(ts, timezone.utc).isoformat() if ts else None
     return {
@@ -354,7 +410,10 @@ class Notifier:
 
 
     def notify(self, event: dict):
-        """Fin d'impression : archive dans print_jobs (toujours), puis mails (fin / échec, si EmailJS est configuré)."""
+        """Fin d'impression : archive dans print_jobs (toujours), puis mails (fin / échec, si EmailJS est configuré).
+        Code d'accès refusé : mail aux Admin seulement, rien n'est archivé."""
+        if event["kind"] == "auth":
+            return self.notify_auth(event)
         label = {"finished": "terminée", "failed": "échouée", "cancelled": "annulée"}[event["kind"]]
         log(f"🔔 [{event['name']}] impression {label}{' : ' + event['file'] if event['file'] else ''}")
         try:
@@ -385,6 +444,25 @@ class Notifier:
         log(f"📧 [{event['name']}] {sent}/{len(people)} notification(s) envoyée(s)")
 
 
+    def notify_auth(self, event: dict):
+        log(f"🔑 [{event['name']}] code d'accès refusé — à saisir dans FabStock → Machines")
+        if not self.enabled:
+            return
+        try:
+            people = pick_recipients(event, self.supabase.select_data("team"), None, include_reserver=False)
+        except requests.RequestException as e:
+            log(f"⚠️  Alerte « code d'accès » impossible (lecture de l'équipe) : {e}")
+            return
+        content, sent = format_auth(event), 0
+        for person in people:
+            try:
+                self.send(person, content)
+                sent += 1
+            except (requests.RequestException, RuntimeError) as e:
+                log(f"⚠️  Mail non envoyé à {person.get('name')} : {e}")
+        log(f"📧 [{event['name']}] alerte « code d'accès » : {sent}/{len(people)} mail(s) envoyé(s)")
+
+
 # ─── MQTT ─────────────────────────────────────────────────────────────────────
 
 def make_client(printer: dict, state: PrinterState) -> mqtt.Client:
@@ -407,11 +485,16 @@ def make_client(printer: dict, state: PrinterState) -> mqtt.Client:
         rc = getattr(rc, "value", rc)
         if rc == 0:
             log(f"✅ [{name}] connecté ({printer['ip']})")
+            if state.set_auth_error(False):
+                log(f"🔑 [{name}] nouveau code d'accès accepté")
             c.subscribe(f"device/{serial}/report", qos=0)
             request_pushall(c, serial)
+        elif rc in AUTH_REFUSED:
+            # Journalisé une seule fois par incident (le client réessaie seul toutes les minutes)
+            if state.set_auth_error(True):
+                log(f"❌ [{name}] connexion refusée (code {rc}) — code d'accès changé sur l'imprimante ?")
         else:
-            hint = " — code d'accès incorrect ?" if rc in (4, 5, 134, 135) else ""
-            log(f"❌ [{name}] connexion refusée (code {rc}){hint}")
+            log(f"❌ [{name}] connexion refusée (code {rc})")
 
     def on_disconnect(c, userdata, *args):
         log(f"⚠️  [{name}] déconnecté — nouvelle tentative automatique")
@@ -435,21 +518,54 @@ def request_pushall(client: mqtt.Client, serial: str):
 
 # ─── Boucle principale ────────────────────────────────────────────────────────
 
+def apply_access_codes(printers: list[dict], codes: dict[str, dict]) -> list[dict]:
+    """Remplace le code des imprimantes pour lesquelles un Admin a saisi un nouveau code dans FabStock.
+    Renvoie les imprimantes dont le code a changé."""
+    changed = []
+    for p in printers:
+        row = codes.get(p["serial"])
+        if row and row["access_code"] != p["code"]:
+            p["code"] = row["access_code"]
+            changed.append(p)
+            log(f"🔑 [{p['name']}] nouveau code d'accès reçu de FabStock"
+                f"{' (saisi par ' + row['updated_by'] + ')' if row.get('updated_by') else ''}")
+    return changed
+
+
 def run(printers: list[dict], supabase: Supabase, stop: threading.Event, notifier: "Notifier | None" = None):
     started = time.monotonic()
     states = {p["serial"]: PrinterState(p["serial"], p["name"], started) for p in printers}
     clients = {}
-    for p in printers:
+
+    def fetch_codes():
+        try:
+            return supabase.access_codes()
+        except requests.RequestException as e:
+            log(f"⚠️  Codes d'accès FabStock illisibles : {e}")
+            return {}
+
+    def connect(p):
         c = make_client(p, states[p["serial"]])
         log(f"🔌 [{p['name']}] connexion à {p['ip']}:{MQTT_PORT}…")
         c.connect_async(p["ip"], MQTT_PORT, keepalive=60)  # réessaie seul si injoignable
         c.loop_start()
         clients[p["serial"]] = c
 
-    last_poll, last_states = 0.0, {}
+    apply_access_codes(printers, fetch_codes())  # un code saisi dans FabStock prime sur le fichier de configuration
+    for p in printers:
+        connect(p)
+
+    last_poll, last_codes, last_states = 0.0, time.monotonic(), {}
     try:
         while not stop.is_set():
             now = time.monotonic()
+            if now - last_codes >= CODE_POLL_S:
+                for p in apply_access_codes(printers, fetch_codes()):
+                    old = clients.pop(p["serial"])
+                    old.disconnect()
+                    old.loop_stop()
+                    connect(p)
+                last_codes = now
             if now - last_poll >= POLL_S:
                 for serial, c in clients.items():
                     if c.is_connected():

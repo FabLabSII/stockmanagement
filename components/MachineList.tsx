@@ -1,8 +1,9 @@
 
 import React, { useState } from 'react';
 import { Machine, MachineStatus, TeamMember, FabLabLocation, PrinterStatus } from '../types';
-import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus, QrCode, BookOpen } from 'lucide-react';
+import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus, QrCode, BookOpen, KeyRound } from 'lucide-react';
 import MachineDetailModal from './MachineDetailModal';
+import AccessCodeModal from './AccessCodeModal';
 
 const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
   IDLE:    { label: 'Libre',         dot: 'bg-emerald-400',              text: 'text-emerald-600' },
@@ -14,6 +15,7 @@ const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
   SLICING: { label: 'Préparation',   dot: 'bg-violet-400 animate-pulse', text: 'text-violet-600'  },
   INIT:    { label: 'Démarrage',     dot: 'bg-violet-400 animate-pulse', text: 'text-violet-600'  },
   OFFLINE: { label: 'Hors ligne',    dot: 'bg-slate-300',                text: 'text-slate-400'   },
+  AUTH_ERROR: { label: "🔑 Code d'accès changé", dot: 'bg-amber-500',   text: 'text-amber-700'   },
 };
 
 const matchPrinter = (machine: Machine, statuses: PrinterStatus[]): PrinterStatus | undefined => {
@@ -41,6 +43,8 @@ interface MachineListProps {
   onShowQR?: (machine: Machine) => void;
   currentUser: TeamMember;
   printerStatuses?: PrinterStatus[];
+  /** Admin : enregistre le nouveau code d'accès d'une imprimante Bambu (message d'erreur ou null) */
+  onSetAccessCode?: (serial: string, code: string) => Promise<string | null>;
 }
 
 const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
@@ -62,8 +66,10 @@ const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
 };
 
 const MachineList: React.FC<MachineListProps> = ({
-  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, onShowQR, currentUser, printerStatuses = []
+  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, onShowQR, currentUser, printerStatuses = [], onSetAccessCode
 }) => {
+  const [codePrinter, setCodePrinter] = useState<PrinterStatus | null>(null);
+  const canSetCode = currentUser.role === 'Admin' && !!onSetAccessCode;
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [detailMachine, setDetailMachine] = useState<Machine | null>(null);
@@ -224,6 +230,15 @@ const MachineList: React.FC<MachineListProps> = ({
                       {ps.state === 'RUNNING' && ps.remaining_min > 0 ? ` · ~${ps.remaining_min} min` : ''}
                       {ps.job_name && ['RUNNING', 'PAUSED', 'PREPARE'].includes(ps.state) ? ` · ${ps.job_name}` : ''}
                     </span>
+                    {canSetCode && (
+                      <button type="button" onClick={() => setCodePrinter(ps)}
+                        title="Saisir le code d'accès de l'imprimante (après régénération sur son écran)"
+                        className={ps.state === 'AUTH_ERROR'
+                          ? 'ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-500 text-white hover:bg-amber-600'
+                          : 'ml-auto p-1 text-slate-300 hover:text-indigo-600 rounded'}>
+                        <KeyRound className="w-3 h-3" />{ps.state === 'AUTH_ERROR' ? "Saisir le code d'accès" : ''}
+                      </button>
+                    )}
                   </div>
                 );
               })()}
@@ -395,6 +410,14 @@ const MachineList: React.FC<MachineListProps> = ({
             </form>
           </div>
         </div>
+      )}
+      {codePrinter && onSetAccessCode && (
+        <AccessCodeModal
+          printerName={codePrinter.name}
+          authError={codePrinter.state === 'AUTH_ERROR'}
+          onSave={code => onSetAccessCode(codePrinter.serial, code)}
+          onClose={() => setCodePrinter(null)}
+        />
       )}
     </div>
   );

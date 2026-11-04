@@ -13,6 +13,7 @@ const STATE_CFG: Record<string, { label: string; dot: string; text: string; bg: 
   SLICING: { label: 'Préparation',    dot: 'bg-violet-400 animate-pulse', text: 'text-violet-700',  bg: 'bg-violet-50 border-violet-100'   },
   INIT:    { label: 'Démarrage',      dot: 'bg-violet-400 animate-pulse', text: 'text-violet-700',  bg: 'bg-violet-50 border-violet-100'   },
   OFFLINE: { label: 'Hors ligne',     dot: 'bg-slate-300',                text: 'text-slate-400',   bg: 'bg-slate-50 border-slate-100'     },
+  AUTH_ERROR: { label: "🔑 Code d'accès changé", dot: 'bg-amber-500',     text: 'text-amber-700',   bg: 'bg-amber-50 border-amber-200'     },
 };
 // État que FabStock ne connaît pas encore : l'imprimante est en ligne, on affiche l'état brut
 const unknownCfg = (state: string) => ({ label: state, dot: 'bg-slate-400', text: 'text-slate-600', bg: 'bg-slate-50 border-slate-200' });
@@ -69,6 +70,9 @@ const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase }) => {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-slate-800 truncate">{p.name}</p>
                   <p className={`text-xs font-semibold ${cfg.text}`}>{cfg.label}</p>
+                  {p.state === 'AUTH_ERROR' && (
+                    <p className="text-[11px] text-amber-700 mt-0.5">Un Admin doit saisir le nouveau code : Machines → fiche de l'imprimante</p>
+                  )}
                   {p.job_name && p.state !== 'OFFLINE' && (
                     <p
                       className={`text-[11px] mt-0.5 flex items-center gap-1 truncate ${ACTIVE_PRINT_STATES.includes(p.state) ? 'text-slate-700 font-medium' : 'text-slate-400'}`}

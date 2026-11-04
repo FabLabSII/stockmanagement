@@ -94,6 +94,18 @@ export const usePrinterStatuses = (supabase: SupabaseClient | null | undefined, 
   };
 };
 
+// Le pont publie cet état quand l'imprimante refuse son code d'accès (régénéré sur l'écran)
+export const AUTH_ERROR_STATE = 'AUTH_ERROR';
+
+/** Enregistre le nouveau code d'accès d'une imprimante (Admin) ; renvoie un message d'erreur ou null. */
+export const setPrinterAccessCode = async (supabase: SupabaseClient | null | undefined, serial: string, code: string): Promise<string | null> => {
+  if (!supabase) return 'Supabase non configuré';
+  const { error } = await supabase.rpc('set_printer_access_code', { p_serial: serial, p_code: code });
+  if (!error) return null;
+  if (error.code === 'PGRST202') return 'Fonction absente : appliquer la migration 20261104150000_printer_access_codes.sql';
+  return error.message;
+};
+
 // États pendant lesquels le nom de la pièce désigne une impression en cours
 export const ACTIVE_PRINT_STATES = ['RUNNING', 'PAUSED', 'PREPARE', 'SLICING', 'INIT'];
 

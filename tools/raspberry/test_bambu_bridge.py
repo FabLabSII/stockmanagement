@@ -168,3 +168,30 @@ class JobName(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AccessCode(unittest.TestCase):
+    def test_refus_puis_retour(self):
+        p = printer()
+        self.assertTrue(p.set_auth_error(True, wall=T0))
+        self.assertFalse(p.set_auth_error(True, wall=T0 + 60))  # nouvelle tentative refusée : pas de 2e alerte
+        [e] = p.pop_events()
+        self.assertEqual((e["kind"], e["ended"]), ("auth", T0))
+        self.assertEqual(p.payload(0)["state"], "AUTH_ERROR")  # même pendant le délai de grâce
+        self.assertTrue(p.set_auth_error(False))
+        self.assertEqual(p.pop_events(), [])
+        self.assertIsNone(p.payload(0))  # retour au fonctionnement normal
+
+    def test_code_fabstock_applique(self):
+        printers = [{"serial": "A", "name": "A1", "code": "11111111"}, {"serial": "X", "name": "X1C", "code": "22222222"}]
+        changed = b.apply_access_codes(printers, {"A": {"access_code": "33333333", "updated_by": "Farid"},
+                                                  "X": {"access_code": "22222222"}})
+        self.assertEqual([p["serial"] for p in changed], ["A"])
+        self.assertEqual(printers[0]["code"], "33333333")
+        self.assertEqual(b.apply_access_codes(printers, {}), [])
+
+    def test_alerte(self):
+        c = b.format_auth({"name": "Bambu A1 (FabLab)", "ended": T0})
+        self.assertEqual(c["subject"], "🔑 Code d'accès changé — Bambu A1 (FabLab)")
+        self.assertIn("Depuis : 03/11/2026 14:00", c["details"])
+        self.assertIn("FabStock → Machines", c["details"])
