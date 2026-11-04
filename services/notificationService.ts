@@ -4,6 +4,8 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { TeamMember, AppSettings } from '../types';
 
 const APP_URL = 'https://fablabsii.web.app';
+// Nom d'expéditeur de tous les mails EmailJS (aussi dans send-notification et le pont Raspberry)
+export const MAIL_FROM_NAME = 'FabStock SII Lycée Brassens';
 
 export const BROADCAST_ROLES: Array<'Admin' | 'Membre' | 'Stagiaire'> = ['Admin', 'Membre', 'Stagiaire'];
 
@@ -40,7 +42,7 @@ const sendFromBrowser = async (recipients: TeamMember[], payload: NotificationPa
   const results = await Promise.allSettled(targets.map(recipient =>
     emailjs.send(serviceId, templateId, {
       to_name: recipient.name, to_email: recipient.email, subject: payload.subject, message: payload.message,
-      details: payload.details, app_url: APP_URL, from_name: 'FabStock SII',
+      details: payload.details, app_url: APP_URL, from_name: MAIL_FROM_NAME,
     }, publicKey)));
   const sent = targets.filter((_, i) => results[i].status === 'fulfilled').map(r => r.name);
   return { configured: true, sent, failed: recipients.map(r => r.name).filter(n => !sent.includes(n)) };

@@ -12,6 +12,7 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 const APP_URL = 'https://fablabsii.web.app'
+const MAIL_FROM_NAME = 'FabStock SII Lycée Brassens'  // nom d'expéditeur de tous les mails EmailJS
 const SUPERADMINS = ['amir.farid.feiz@gmail.com']
 const MAX_RECIPIENTS = 100
 const EMAILJS_URL = Deno.env.get('EMAILJS_API_URL') ?? 'https://api.emailjs.com/api/v1.0/email/send'
@@ -73,7 +74,7 @@ Deno.serve(async (req) => {
         ...cfg,
         template_params: {
           to_name: m.name, to_email: m.email, subject, message, details,
-          app_url: APP_URL, from_name: 'FabStock SII',
+          app_url: APP_URL, from_name: MAIL_FROM_NAME,
         },
       }),
     })

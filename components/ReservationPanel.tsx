@@ -88,7 +88,7 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
     }
     return map;
   }, [printJobs]);
-  const [showArchive, setShowArchive] = useState(false);
+  const [showArchive, setShowArchive] = useState(true); // rubrique dépliée par défaut
   const [isAdding, setIsAdding] = useState(false);
   const [filterMachine, setFilterMachine] = useState<string>('all');
   const archiveRows = useMemo(() => {

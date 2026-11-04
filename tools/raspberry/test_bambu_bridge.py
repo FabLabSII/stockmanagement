@@ -213,3 +213,17 @@ class AccessCodesTable(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(sb.access_codes(now=3601)["A"]["access_code"], "12345678")  # migration appliquée entre-temps
         self.assertTrue(sb.access_codes_table)
+
+
+class SenderName(unittest.TestCase):
+    def test_nom_expediteur(self):
+        sent = []
+        class R:
+            status_code = 200
+        b.requests.post, old = (lambda url, json, timeout: (sent.append(json), R())[1]), b.requests.post
+        try:
+            n = b.Notifier(None, env={"EMAILJS_SERVICE_ID": "s", "EMAILJS_TEMPLATE_ID": "t", "EMAILJS_PUBLIC_KEY": "p"})
+            n.send({"name": "Farid", "email": "f@l.fr"}, {"subject": "x", "message": "m", "details": "d"})
+        finally:
+            b.requests.post = old
+        self.assertEqual(sent[0]["template_params"]["from_name"], "FabStock SII Lycée Brassens")

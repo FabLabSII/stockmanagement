@@ -421,3 +421,14 @@ describe('envoi des mails par la fonction Supabase', () => {
     configureNotifications(null);
   });
 });
+
+describe('nom d\'expéditeur', () => {
+  it('ancien envoi direct : « FabStock SII Lycée Brassens »', async () => {
+    const send = vi.mocked(emailjs.send); send.mockClear();
+    configureNotifications(null);
+    await sendNotification([{ id: 't', name: 'Tom', email: 'tom@l.fr', role: 'Membre', canManageStock: true, avatarColor: '' } as TeamMember],
+      { subject: 'x', message: 'm', details: 'd' },
+      { mode: 'supabase', supabaseUrl: '', supabaseKey: '', emailjsServiceId: 's', emailjsTemplateId: 't', emailjsPublicKey: 'p' });
+    expect((send.mock.calls[0][2] as Record<string, string>).from_name).toBe('FabStock SII Lycée Brassens');
+  });
+});

@@ -77,6 +77,7 @@ EMAILJS_API_URL = os.environ.get("EMAILJS_API_URL", "https://api.emailjs.com/api
 NOTIFY_ROLES = {r.strip() for r in os.environ.get("NOTIFY_ROLES", "Admin").split(",") if r.strip()}
 NOTIFY_RESERVER = os.environ.get("NOTIFY_RESERVER", "1") != "0"
 APP_URL = "https://fablabsii.web.app"
+MAIL_FROM_NAME = "FabStock SII Lycée Brassens"  # nom d'expéditeur de tous les mails EmailJS
 PARIS = ZoneInfo("Europe/Paris")
 
 ACTIVE_STATES = {"PREPARE", "SLICING", "RUNNING", "PAUSE", "PAUSED"}
@@ -409,7 +410,7 @@ class Notifier:
         body = {
             "service_id": self.service, "template_id": self.template, "user_id": self.public,
             "template_params": {"to_name": to.get("name", ""), "to_email": to["email"], "app_url": APP_URL,
-                                "from_name": "FabStock SII", **content},
+                                "from_name": MAIL_FROM_NAME, **content},
         }
         if self.private:
             body["accessToken"] = self.private
