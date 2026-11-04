@@ -1,7 +1,7 @@
 import React from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { Printer, RefreshCw, WifiOff } from 'lucide-react';
-import { usePrinterStatuses } from '../services/printerStatus';
+import { Printer, RefreshCw, WifiOff, Box } from 'lucide-react';
+import { usePrinterStatuses, ACTIVE_PRINT_STATES } from '../services/printerStatus';
 
 const STATE_CFG: Record<string, { label: string; dot: string; text: string; bg: string }> = {
   IDLE:    { label: 'Libre',          dot: 'bg-emerald-400',              text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-100' },
@@ -69,6 +69,15 @@ const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase }) => {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-slate-800 truncate">{p.name}</p>
                   <p className={`text-xs font-semibold ${cfg.text}`}>{cfg.label}</p>
+                  {p.job_name && p.state !== 'OFFLINE' && (
+                    <p
+                      className={`text-[11px] mt-0.5 flex items-center gap-1 truncate ${ACTIVE_PRINT_STATES.includes(p.state) ? 'text-slate-700 font-medium' : 'text-slate-400'}`}
+                      title={ACTIVE_PRINT_STATES.includes(p.state) ? 'Pièce en cours' : 'Dernière pièce imprimée'}
+                    >
+                      <Box className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{ACTIVE_PRINT_STATES.includes(p.state) ? '' : 'Dernière : '}{p.job_name}</span>
+                    </p>
+                  )}
 
                   {p.state === 'RUNNING' && (
                     <div className="mt-1.5 space-y-0.5">

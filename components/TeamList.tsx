@@ -2,7 +2,8 @@
 import React, { useState, useRef } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { TeamMember, AppSettings } from '../types';
-import { Users, UserPlus, Trash2, Pencil, Send, Loader2, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Users, UserPlus, Trash2, Pencil, Send, Loader2, CheckCircle2, AlertCircle, RefreshCw, ShieldCheck } from 'lucide-react';
+import { isSuperAdmin, canManageMember } from '../services/superAdmin';
 interface TeamListProps {
   members: TeamMember[];
   onAddMember: (member: Omit<TeamMember, 'id'>) => void;
@@ -14,7 +15,14 @@ interface TeamListProps {
   supabase?: SupabaseClient | null;
 }
 
-const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMember, onEditMember, currentUser, settings }) => {
+const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMember, onEditMember, currentUser, settings, supabase }) => {
+  // invite-user n'accepte que les Admin connectés : on envoie le jeton de session, pas la clé publique
+  const inviteHeaders = async () => {
+    const { data } = supabase ? await supabase.auth.getSession() : { data: { session: null } };
+    const token = data.session?.access_token;
+    if (!token) throw new Error('Session expirée : reconnectez-vous.');
+    return { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`, 'apikey': settings?.supabaseKey ?? '' };
+  };
   const [isAdding, setIsAdding] = useState(false);
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberEmail, setNewMemberEmail] = useState('');
@@ -37,11 +45,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
     try {
       res = await fetch(functionUrl, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${settings.supabaseKey}`,
-          'apikey': settings.supabaseKey,
-        },
+        headers: await inviteHeaders(),
         body: JSON.stringify({ email, name, role, redirectTo }),
       });
     } catch (netErr: any) {
@@ -72,11 +76,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
       const redirectTo = window.location.origin + window.location.pathname.replace(/\/+$/, '');
       const res = await fetch(`${settings.supabaseUrl}/functions/v1/invite-user`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${settings.supabaseKey}`,
-          'apikey': settings.supabaseKey ?? '',
-        },
+        headers: await inviteHeaders(),
         body: JSON.stringify({ email: member.email, name: member.name, role: member.role, redirectTo }),
       });
       const data = await res.json();
@@ -93,6 +93,10 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMemberName.trim() || !newMemberEmail.trim()) return;
+    if (isSuperAdmin({ email: newMemberEmail }) && members.some(isSuperAdmin)) {
+      setStatusMsg({ type: 'error', text: 'Cet e-mail est déjà utilisé par un membre de l\'équipe.' });
+      return;
+    }
 
     setIsSending(true);
     setStatusMsg(null);
@@ -213,7 +217,8 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
                       </div>
                       <div>
                         <div className="font-medium text-slate-900">{member.name}</div>
-                        <div className="text-[10px] text-slate-400">{member.email}</div>
+                        {/* Adresses visibles uniquement par les Admin (et chacun voit la sienne) */}
+                        {(isAdmin || member.id === currentUser.id) && <div className="text-[10px] text-slate-400">{member.email}</div>}
                       </div>
                     </div>
                   </td>
@@ -221,6 +226,13 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-slate-100 border-slate-200 text-slate-600 uppercase">
                         {member.role}
                     </span>
+                    {/* Visible seulement par le superadmin lui-même, sur sa propre ligne */}
+                    {isSuperAdmin(member) && member.id === currentUser.id && (
+                      <span className="ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-indigo-50 border-indigo-200 text-indigo-700 uppercase"
+                        title="Votre rôle ne peut être changé que par vous">
+                        <ShieldCheck className="w-3 h-3" /> Superadmin
+                      </span>
+                    )}
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-2">
@@ -234,7 +246,7 @@ const TeamList: React.FC<TeamListProps> = ({ members, onAddMember, onDeleteMembe
                                 {resendingId === member.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                             </button>
                         )}
-                        {isAdmin && member.id !== currentUser.id && (
+                        {isAdmin && member.id !== currentUser.id && canManageMember(currentUser, member) && (
                             <>
                                 <button onClick={() => onEditMember?.(member)} className="p-2 text-slate-400 hover:text-blue-600 rounded-lg"><Pencil className="w-4 h-4" /></button>
                                 <button onClick={() => onDeleteMember(member.id)} className="p-2 text-slate-400 hover:text-red-600 rounded-lg"><Trash2 className="w-4 h-4" /></button>

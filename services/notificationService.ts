@@ -1,5 +1,6 @@
 
 import emailjs from '@emailjs/browser';
+import { SupabaseClient } from '@supabase/supabase-js';
 import { TeamMember, AppSettings } from '../types';
 
 const APP_URL = 'https://fablabsii.web.app';
@@ -24,31 +25,51 @@ const fmt = (iso: string) =>
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
 
-/** Envoie une notification à une liste de destinataires. Silencieux en cas d'erreur. */
+export interface NotificationResult { configured: boolean; sent: string[]; failed: string[]; error?: string }
+
+// Client Supabase de l'application : les mails sont envoyés par la fonction Supabase « send-notification »,
+// qui lit elle-même les adresses (les non-Admin ne les reçoivent plus dans leur navigateur).
+let client: SupabaseClient | null = null;
+export const configureNotifications = (supabase: SupabaseClient | null) => { client = supabase; };
+
+// Ancien envoi direct depuis le navigateur : seulement si la fonction Supabase n'est pas encore déployée
+const sendFromBrowser = async (recipients: TeamMember[], payload: NotificationPayload, settings?: AppSettings): Promise<NotificationResult> => {
+  const { serviceId, templateId, publicKey } = getConfig(settings);
+  if (!serviceId || !templateId || !publicKey) return { configured: false, sent: [], failed: recipients.map(r => r.name) };
+  const targets = recipients.filter(r => r.email?.includes('@'));
+  const results = await Promise.allSettled(targets.map(recipient =>
+    emailjs.send(serviceId, templateId, {
+      to_name: recipient.name, to_email: recipient.email, subject: payload.subject, message: payload.message,
+      details: payload.details, app_url: APP_URL, from_name: 'FabStock SII',
+    }, publicKey)));
+  const sent = targets.filter((_, i) => results[i].status === 'fulfilled').map(r => r.name);
+  return { configured: true, sent, failed: recipients.map(r => r.name).filter(n => !sent.includes(n)) };
+};
+
+/** Envoie une notification à une liste de membres. Ne lève jamais d'erreur ;
+ *  renvoie les noms des destinataires atteints. */
 export const sendNotification = async (
   recipients: TeamMember[],
   payload: NotificationPayload,
   settings?: AppSettings
-): Promise<void> => {
-  const { serviceId, templateId, publicKey } = getConfig(settings);
-  if (!serviceId || !templateId || !publicKey) return;
-
-  const targets = recipients.filter(r => r.email?.includes('@'));
-  if (targets.length === 0) return;
-
-  await Promise.allSettled(
-    targets.map(recipient =>
-      emailjs.send(serviceId, templateId, {
-        to_name:   recipient.name,
-        to_email:  recipient.email,
-        subject:   payload.subject,
-        message:   payload.message,
-        details:   payload.details,
-        app_url:   APP_URL,
-        from_name: 'FabStock SII',
-      }, publicKey)
-    )
-  );
+): Promise<NotificationResult> => {
+  if (recipients.length === 0) return { configured: true, sent: [], failed: [] };
+  if (!client) return sendFromBrowser(recipients, payload, settings);
+  try {
+    const { data, error } = await client.functions.invoke('send-notification', {
+      body: { recipientIds: recipients.map(r => r.id), ...payload },
+    });
+    if (error) {
+      const status = (error as { context?: { status?: number } }).context?.status;
+      if (status === 404) return sendFromBrowser(recipients, payload, settings); // fonction pas encore déployée
+      let detail = error.message;
+      try { detail = (await (error as { context: Response }).context.json()).error ?? detail; } catch { /* corps illisible */ }
+      return { configured: !/non configuré/.test(detail), sent: [], failed: recipients.map(r => r.name), error: detail };
+    }
+    return { configured: true, sent: data?.sent ?? [], failed: data?.failed ?? [], error: data?.error };
+  } catch (e) {
+    return { configured: true, sent: [], failed: recipients.map(r => r.name), error: (e as Error).message };
+  }
 };
 
 /** Retourne les membres selon leurs rôles */

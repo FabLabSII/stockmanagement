@@ -159,8 +159,40 @@ export interface PrinterStatus {
   remaining_min: number;
   nozzle_temp: number;
   bed_temp: number;
+  // Nom de la pièce en cours (ou de la dernière imprimée), envoyé par le pont Raspberry
+  job_name?: string | null;
   updated_at: string;
 }
+
+// Archive des impressions (table print_jobs), écrite par le pont Raspberry en fin d'impression
+export interface PrintJob {
+  id: number;
+  printer_serial: string;
+  printer_name: string;
+  job_name: string | null;
+  result: 'finished' | 'failed' | 'cancelled';
+  started_at: string | null;
+  ended_at: string;
+  error_code: string | null;
+  reservation_id: string | null;
+  reserved_by: string | null;
+  // Informations complétées dans FabStock
+  launched_by?: string | null;   // qui a lancé l'impression (la réservation n'existe pas toujours)
+  project?: string | null;
+  class_name?: string | null;
+  makers?: string | null;
+  material?: string | null;
+  filament_g?: number | null;
+  notes?: string | null;
+  photos?: string[] | null;
+  annotated_by?: string | null;
+  annotated_at?: string | null;
+  shared_with?: string[] | null;
+  shared_by?: string | null;
+  shared_at?: string | null;
+}
+
+export type PrintJobDetails = Pick<PrintJob, 'launched_by' | 'project' | 'class_name' | 'makers' | 'material' | 'filament_g' | 'notes'>;
 
 export interface AppSettings {
   mode: 'supabase';

@@ -1,147 +1,92 @@
+// Envoi des notifications FabStock par Supabase (et non plus par le navigateur), via EmailJS.
+// Le navigateur ne transmet que des identifiants de membres : les adresses e-mail sont lues ici,
+// avec la clé service_role, et ne sont donc jamais envoyées aux utilisateurs non Admin.
+//
+// Secrets (Supabase → Edge Functions → Secrets) :
+//   EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, EMAILJS_PRIVATE_KEY
+// EmailJS → Account → Security : cocher « Allow EmailJS API for non-browser applications ».
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4'
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
+const APP_URL = 'https://fablabsii.web.app'
+const SUPERADMINS = ['amir.farid.feiz@gmail.com']
+const MAX_RECIPIENTS = 100
+const EMAILJS_URL = Deno.env.get('EMAILJS_API_URL') ?? 'https://api.emailjs.com/api/v1.0/email/send'
 
-interface Recipient { name: string; email: string }
+interface Member { id: string; name: string; email?: string; role?: string }
 
-function buildHtml(name: string, subject: string, message: string, details: string, appUrl: string): string {
-  const detailRows = details
-    .split('\n')
-    .filter(l => l.trim())
-    .map(line => {
-      const colonIdx = line.indexOf(':')
-      if (colonIdx > 0) {
-        const key = line.slice(0, colonIdx).trim()
-        const val = line.slice(colonIdx + 1).trim()
-        return `<tr>
-          <td style="padding:6px 12px 6px 0;font-size:12px;font-weight:700;color:#64748b;white-space:nowrap;vertical-align:top;">${key}</td>
-          <td style="padding:6px 0;font-size:12px;color:#1e293b;">${val}</td>
-        </tr>`
-      }
-      return `<tr><td colspan="2" style="padding:6px 0;font-size:12px;color:#475569;">${line}</td></tr>`
-    })
-    .join('')
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 
-  return `<!DOCTYPE html>
-<html lang="fr">
-<head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/></head>
-<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:'Helvetica Neue',Arial,sans-serif;">
-<table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f1f5f9;padding:40px 20px;">
-  <tr><td align="center">
-    <table width="540" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
-
-      <!-- Header -->
-      <tr>
-        <td align="center" style="padding:32px 40px 24px;background:linear-gradient(135deg,#1e1b4b 0%,#0f172a 100%);">
-          <p style="margin:0 0 12px;font-size:22px;font-weight:900;color:#ffffff;font-style:italic;text-transform:uppercase;letter-spacing:-0.5px;">
-            SII <span style="color:#818cf8;">FABSTOCK</span>
-          </p>
-          <p style="margin:0;font-size:10px;color:#475569;font-weight:700;text-transform:uppercase;letter-spacing:2px;">
-            Notification automatique
-          </p>
-        </td>
-      </tr>
-
-      <!-- Body -->
-      <tr>
-        <td style="padding:32px 40px;">
-          <p style="margin:0 0 8px;font-size:13px;color:#64748b;">Bonjour <strong style="color:#1e293b;">${name}</strong>,</p>
-          <p style="margin:0 0 24px;font-size:15px;font-weight:700;color:#0f172a;">${subject.replace(/^[^\w]*/, '')}</p>
-          <p style="margin:0 0 24px;font-size:14px;color:#475569;line-height:1.6;">${message}</p>
-
-          ${detailRows ? `
-          <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border-radius:10px;padding:16px 20px;border:1px solid #e2e8f0;margin-bottom:24px;">
-            ${detailRows}
-          </table>` : ''}
-
-          <table cellpadding="0" cellspacing="0">
-            <tr>
-              <td style="background:linear-gradient(135deg,#6366f1,#4f46e5);border-radius:10px;">
-                <a href="${appUrl}" style="display:inline-block;padding:12px 28px;color:#ffffff;text-decoration:none;font-size:13px;font-weight:800;letter-spacing:0.3px;">
-                  Ouvrir FabStock →
-                </a>
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-
-      <!-- Footer -->
-      <tr>
-        <td style="padding:16px 40px;background:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;">
-          <p style="margin:0;font-size:11px;color:#94a3b8;">
-            FabStock SII &nbsp;·&nbsp;
-            <a href="${appUrl}" style="color:#6366f1;text-decoration:none;">${appUrl}</a>
-          </p>
-          <p style="margin:4px 0 0;font-size:10px;color:#cbd5e1;">Cet email a été envoyé automatiquement, merci de ne pas y répondre.</p>
-        </td>
-      </tr>
-
-    </table>
-  </td></tr>
-</table>
-</body>
-</html>`
-}
+const text = (v: unknown, max: number) => (typeof v === 'string' ? v : '').slice(0, max)
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  if (req.method !== 'POST') return json({ error: 'Méthode non autorisée' }, 405)
 
-  const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
-  const RESEND_FROM    = Deno.env.get('RESEND_FROM') || 'FabStock SII <onboarding@resend.dev>'
-
-  if (!RESEND_API_KEY) {
-    return new Response(JSON.stringify({ error: 'RESEND_API_KEY non configurée' }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      status: 500,
-    })
+  const cfg = {
+    service_id: Deno.env.get('EMAILJS_SERVICE_ID') ?? '',
+    template_id: Deno.env.get('EMAILJS_TEMPLATE_ID') ?? '',
+    user_id: Deno.env.get('EMAILJS_PUBLIC_KEY') ?? '',
+    accessToken: Deno.env.get('EMAILJS_PRIVATE_KEY') ?? '',
+  }
+  if (!cfg.service_id || !cfg.template_id || !cfg.user_id || !cfg.accessToken) {
+    return json({ error: 'EmailJS non configuré (secrets EMAILJS_* manquants)' }, 500)
   }
 
-  try {
-    const { recipients, subject, message, details, appUrl } = await req.json() as {
-      recipients: Recipient[]
-      subject: string
-      message: string
-      details: string
-      appUrl: string
-    }
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 
-    if (!recipients?.length) {
-      return new Response(JSON.stringify({ sent: 0 }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        status: 200,
-      })
-    }
+  // 1. L'appelant doit être connecté et membre de l'équipe
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
+  const { data: auth } = await admin.auth.getUser(token)
+  const callerEmail = auth?.user?.email?.toLowerCase()
+  if (!callerEmail) return json({ error: 'Connexion requise' }, 401)
 
-    const results = await Promise.allSettled(
-      recipients.map((r) =>
-        fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${RESEND_API_KEY}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: RESEND_FROM,
-            to: r.email,
-            subject,
-            html: buildHtml(r.name, subject, message, details, appUrl),
-          }),
-        })
-      )
-    )
+  const { data: rows, error: teamError } = await admin.from('team').select('data')
+  if (teamError) return json({ error: `Lecture de l'équipe impossible : ${teamError.message}` }, 500)
+  const team = (rows ?? []).map((r: { data: Member }) => r.data)
+  const isMember = SUPERADMINS.includes(callerEmail) || team.some(m => m.email?.toLowerCase() === callerEmail)
+  if (!isMember) return json({ error: 'Réservé aux membres de l\'équipe' }, 403)
 
-    const sent = results.filter(r => r.status === 'fulfilled').length
+  // 2. Contenu et destinataires (identifiants de membres uniquement)
+  let body: Record<string, unknown>
+  try { body = await req.json() } catch { return json({ error: 'Requête invalide' }, 400) }
+  const ids = Array.isArray(body.recipientIds) ? [...new Set(body.recipientIds.map(String))] : []
+  if (ids.length > MAX_RECIPIENTS) return json({ error: `${MAX_RECIPIENTS} destinataires maximum` }, 400)
+  const subject = text(body.subject, 200)
+  if (!subject) return json({ error: 'Objet manquant' }, 400)
+  const message = text(body.message, 4000)
+  const details = text(body.details, 8000)
 
-    return new Response(JSON.stringify({ sent, total: recipients.length }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      status: 200,
+  const recipients = ids.map(id => team.find(m => m.id === id)).filter((m): m is Member => !!m)
+  const withEmail = recipients.filter(m => m.email?.includes('@'))
+
+  // 3. Envoi via l'API EmailJS (même modèle de mail que FabStock)
+  const results = await Promise.allSettled(withEmail.map(async m => {
+    const res = await fetch(EMAILJS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...cfg,
+        template_params: {
+          to_name: m.name, to_email: m.email, subject, message, details,
+          app_url: APP_URL, from_name: 'FabStock SII',
+        },
+      }),
     })
-  } catch (err: any) {
-    return new Response(JSON.stringify({ error: err.message }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      status: 400,
-    })
-  }
+    if (!res.ok) throw new Error(`EmailJS ${res.status} : ${(await res.text()).slice(0, 200)}`)
+  }))
+
+  const sent = withEmail.filter((_, i) => results[i].status === 'fulfilled').map(m => m.name)
+  const errors = results.flatMap(r => r.status === 'rejected' ? [String(r.reason?.message ?? r.reason)] : [])
+  if (errors.length) console.error('send-notification :', errors.join(' | '))
+  return json({
+    sent,
+    failed: recipients.map(m => m.name).filter(n => !sent.includes(n)),
+    unknown: ids.length - recipients.length,
+    error: errors[0],
+  })
 })

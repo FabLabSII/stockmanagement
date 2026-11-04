@@ -222,6 +222,7 @@ const MachineList: React.FC<MachineListProps> = ({
                       {cfg.label}
                       {ps.state === 'RUNNING' && ps.percent > 0 ? ` · ${ps.percent}%` : ''}
                       {ps.state === 'RUNNING' && ps.remaining_min > 0 ? ` · ~${ps.remaining_min} min` : ''}
+                      {ps.job_name && ['RUNNING', 'PAUSED', 'PREPARE'].includes(ps.state) ? ` · ${ps.job_name}` : ''}
                     </span>
                   </div>
                 );

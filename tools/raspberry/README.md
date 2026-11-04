@@ -121,6 +121,7 @@ le reste de FabStock) :
 - à la personne qui avait **réservé l'imprimante** dans FabStock pendant l'impression
   (`NOTIFY_RESERVER=0` pour la désactiver). Elle est retrouvée par son nom dans l'équipe.
 
+Les Admin peuvent ensuite transférer ce mail à d'autres personnes depuis FabStock (voir plus bas).
 Une impression **annulée** volontairement n'envoie rien. Le mail indique le fichier, l'heure de début
 et de fin, la durée, la réservation et, en cas d'échec, le code d'erreur de l'imprimante.
 
@@ -137,6 +138,28 @@ Mise en route :
 
 Le plan gratuit d'EmailJS est limité à 200 mails par mois : chaque impression envoie un mail par
 destinataire.
+
+## Nom de la pièce et archive des impressions
+
+Le pont publie le **nom de la pièce** en cours (tableau de bord, fiches machines) et, à chaque fin
+d'impression (terminée, échouée ou annulée), ajoute une ligne à la table Supabase `print_jobs` :
+pièce, imprimante, début, fin, résultat, code erreur et réservation FabStock correspondante.
+
+Dans FabStock (*Réservations* → pastille sous la réservation, ou *Impressions archivées*), la fiche
+d'une impression permet de :
+
+- indiquer **qui a lancé l'impression** : indispensable quand elle a été lancée sans réservation
+  (seuls les Admin reçoivent alors le mail automatique ; ils le transfèrent ensuite à cette personne) ;
+- compléter le **projet pédagogique**, la classe, les élèves, la matière, le filament utilisé et des remarques
+  (encadrants, ou la personne qui a réservé) ;
+- ajouter jusqu'à **6 photos** (stockage Supabase privé `print-photos`, redimensionnées en JPEG) ;
+- **transférer le mail de fin** à d'autres membres de l'équipe (Admin uniquement) ; l'archive garde
+  la liste des personnes prévenues ;
+- **supprimer** une impression, uniquement si elle a été **annulée** (règle imposée par la base).
+
+Nécessite la migration `supabase/migrations/20261104120000_print_jobs.sql` (une fois, dans
+Supabase → *SQL Editor*). Sans elle, le pont continue de fonctionner sans nom ni archive, et le signale
+une fois dans son journal.
 
 ## Au quotidien
 

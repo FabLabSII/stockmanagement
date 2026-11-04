@@ -95,11 +95,19 @@ export function useDataProvider() {
             return (data || []).map((row: any) => row.data);
         };
 
+        // Équipe : annuaire filtré par Supabase (adresses e-mail réservées aux Admin et à soi-même).
+        // Repli sur la table si la migration n'est pas encore appliquée.
+        const fetchTeam = async () => {
+            const { data, error: rpcError } = await supabase.rpc('team_directory');
+            if (!rpcError) return (data || []).map((row: any) => row.data);
+            return fetchData('team');
+        };
+
         const [fItems, fMachines, fTickets, fTeam] = await Promise.all([
             fetchData('inventory'),
             fetchData('machines'),
             fetchData('maintenance'),
-            fetchData('team')
+            fetchTeam()
         ]);
 
         setItems(fItems);

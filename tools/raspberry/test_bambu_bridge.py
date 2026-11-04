@@ -96,20 +96,24 @@ class Recipients(unittest.TestCase):
     def test_roles_configurables(self):
         self.assertEqual(self.emails(roles={"Stagiaire"}), ["tom@lycee.fr"])
 
+    def test_admins_et_reservant_par_defaut(self):
+        self.assertTrue(b.NOTIFY_RESERVER)
+        self.assertEqual(self.emails(roles={"Admin"}, res=[reservation()]), ["fahd@lycee.fr", "farid@lycee.fr", "lea@lycee.fr"])
+
     def test_personne_ayant_reserve(self):
-        self.assertIn("lea@lycee.fr", self.emails(roles={"Admin"}, res=[reservation()]))
+        self.assertIn("lea@lycee.fr", self.emails(roles={"Admin"}, res=[reservation()], include_reserver=True))
 
     def test_reservation_ignoree(self):
         for r in (reservation(status="Annulée"), reservation(machineId="m2"),
                   reservation(dateStart="2026-11-03T08:00", dateEnd="2026-11-03T10:00")):
-            self.assertNotIn("lea@lycee.fr", self.emails(roles={"Admin"}, res=[r]), r)
+            self.assertNotIn("lea@lycee.fr", self.emails(roles={"Admin"}, res=[r], include_reserver=True), r)
         self.assertNotIn("lea@lycee.fr", self.emails(roles={"Admin"}, res=[reservation()], include_reserver=False))
 
     def test_correspondance_par_nom_sans_numero_de_serie(self):
         x1 = {**EVENT, "serial": "X1SERIAL", "name": "Bambu X1C (FabLab)"}
         res = b.find_reservation(x1, MACHINES, [reservation(machineId="m2")])
         self.assertTrue(b.machine_matches(MACHINES[1], "X1SERIAL", "Bambu X1C (FabLab)"))
-        people = b.pick_recipients(x1, TEAM, res, roles=set())
+        people = b.pick_recipients(x1, TEAM, res, roles=set(), include_reserver=True)
         self.assertEqual([p["email"] for p in people], ["lea@lycee.fr"])
 
     def test_dates(self):
@@ -122,17 +126,44 @@ class Recipients(unittest.TestCase):
 class MailContent(unittest.TestCase):
     def test_fin(self):
         c = b.format_event(EVENT, reservation())
-        self.assertEqual(c["subject"], "✅ Impression terminée — Bambu A1 (FabLab)")
-        self.assertIn("« piece »", c["message"])
+        self.assertEqual(c["subject"], "✅ Impression terminée : piece — Bambu A1 (FabLab)")
+        self.assertIn("de la pièce « piece »", c["message"])
+        self.assertIn("Pièce : piece", c["details"])
         self.assertIn("Début : 03/11/2026 14:00", c["details"])
         self.assertIn("Durée : 2 h 00 min", c["details"])
         self.assertIn("Réservation : léa martin (1ère STI2D)", c["details"])
+        self.assertIn("Impressions archivées", c["details"])
 
     def test_echec(self):
         c = b.format_event({**EVENT, "kind": "failed", "error": 0x0500C011, "file": "", "started": None})
-        self.assertTrue(c["subject"].startswith("❌ Impression échouée"))
+        self.assertEqual(c["subject"], "❌ Impression échouée — Bambu A1 (FabLab)")  # sans nom de pièce
         self.assertIn("Code erreur : 0x0500C011", c["details"])
         self.assertNotIn("Durée", c["details"])
+        self.assertIn("Réservation : aucune", c["details"])
+
+
+class JobName(unittest.TestCase):
+    def test_nettoyage(self):
+        self.assertEqual(b.clean_job_name({"subtask_name": "support_moteur"}), "support_moteur")
+        self.assertEqual(b.clean_job_name({"subtask_name": "Boitier v2.gcode.3mf"}), "Boitier v2")
+        self.assertEqual(b.clean_job_name({"gcode_file": "/data/Metadata/plate_1.gcode"}), "plate_1")
+        self.assertEqual(b.clean_job_name({"gcode_file": "cache\\roue.3mf"}), "roue")
+        self.assertEqual(b.clean_job_name({}), "")
+
+    def test_statut_live_porte_le_nom(self):
+        p = printer()
+        p.merge({"gcode_state": "RUNNING", "subtask_name": "roue.3mf"}, 1, wall=T0)
+        self.assertEqual(p.payload(2)["job_name"], "roue")
+        self.assertIsNone(p.payload(10_000)["job_name"])  # hors ligne : pas de nom
+
+    def test_ligne_d_archive(self):
+        row = b.archive_row({**EVENT, "kind": "failed", "error": 0x0500C011}, reservation())
+        self.assertEqual(row["result"], "failed")
+        self.assertEqual(row["job_name"], "piece")
+        self.assertEqual(row["error_code"], "0x0500C011")
+        self.assertEqual((row["reservation_id"], row["reserved_by"]), ("r1", "léa martin"))
+        self.assertTrue(row["started_at"].endswith("+00:00") and row["ended_at"] > row["started_at"])
+        self.assertIsNone(b.archive_row({**EVENT, "file": "", "started": None}, None)["reservation_id"])
 
 
 if __name__ == "__main__":

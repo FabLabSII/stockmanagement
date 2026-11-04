@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { PrinterStatus } from '../types';
+import { PrinterStatus, PrintJob, PrintJobDetails } from '../types';
+import { MAX_PRINT_PHOTOS, PRINT_PHOTOS_BUCKET, photoPath } from './printJobs';
 
 // Le pont Raspberry (tools/raspberry) réécrit chaque imprimante au moins toutes les 60 s.
 // Au-delà de 3 min sans mise à jour, le pont est considéré hors ligne.
@@ -91,4 +92,139 @@ export const usePrinterStatuses = (supabase: SupabaseClient | null | undefined, 
     reload,
     refreshing,
   };
+};
+
+// États pendant lesquels le nom de la pièce désigne une impression en cours
+export const ACTIVE_PRINT_STATES = ['RUNNING', 'PAUSED', 'PREPARE', 'SLICING', 'INIT'];
+
+export const PRINT_RESULT_LABEL: Record<PrintJob['result'], string> = {
+  finished: 'Terminée', failed: 'Échouée', cancelled: 'Annulée',
+};
+
+export interface PrintArchive {
+  jobs: PrintJob[];
+  /** Enregistre les informations complétées (projet, classe, élèves, matière, masse, remarques) */
+  saveDetails: (job: PrintJob, details: PrintJobDetails, by: string) => Promise<string | null>;
+  /** Ajoute des photos (redimensionnées en JPEG) ; renvoie un message d'erreur ou null */
+  addPhotos: (job: PrintJob, files: File[], by: string) => Promise<string | null>;
+  removePhoto: (job: PrintJob, path: string, by: string) => Promise<string | null>;
+  /** Liens temporaires (1 h) vers les photos privées */
+  photoUrls: (paths: string[]) => Promise<Record<string, string>>;
+  /** Note les personnes à qui le mail a été transféré (cumulées avec les précédentes) */
+  markShared: (job: PrintJob, names: string[], by: string) => Promise<string | null>;
+  /** Supprime une impression annulée et ses photos */
+  remove: (job: PrintJob) => Promise<string | null>;
+}
+
+// Redimensionne une photo (côté le plus long ≤ 1600 px) en JPEG, pour rester léger dans le stockage
+export const resizeToJpeg = (file: File, maxSide = 1600, quality = 0.8): Promise<Blob> =>
+  new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const ratio = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * ratio);
+      canvas.height = Math.round(img.height * ratio);
+      canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      canvas.toBlob(b => b ? resolve(b) : reject(new Error('conversion impossible')), 'image/jpeg', quality);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image illisible')); };
+    img.src = url;
+  });
+
+/** Archive des impressions (les plus récentes d'abord), mise à jour en direct. Vide si la table n'existe pas encore. */
+export const usePrintJobs = (supabase: SupabaseClient | null | undefined, enabled: boolean, limit = 500): PrintArchive => {
+  const [jobs, setJobs] = useState<PrintJob[]>([]);
+  const patchLocal = useCallback((updated: PrintJob) =>
+    setJobs(prev => prev.map(j => j.id === updated.id ? { ...j, ...updated } : j)), []);
+
+  useEffect(() => {
+    if (!supabase || !enabled) return;
+    const load = () => supabase.from('print_jobs').select('*').order('ended_at', { ascending: false }).limit(limit)
+      .then(({ data }) => { if (data) setJobs(data as PrintJob[]); });
+    load();
+    const channel = supabase
+      .channel('app-print-jobs')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'print_jobs' },
+        (payload) => setJobs(prev => prev.some(j => j.id === (payload.new as PrintJob).id) ? prev : [payload.new as PrintJob, ...prev]))
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'print_jobs' },
+        (payload) => patchLocal(payload.new as PrintJob))
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'print_jobs' },
+        (payload) => setJobs(prev => prev.filter(j => j.id !== (payload.old as Partial<PrintJob>).id)))
+      .subscribe(status => { if (status === 'SUBSCRIBED') load(); });
+    return () => { channel.unsubscribe(); };
+  }, [supabase, enabled, limit, patchLocal]);
+
+  const update = useCallback(async (job: PrintJob, fields: Partial<PrintJob>, by: string): Promise<string | null> => {
+    if (!supabase) return 'Supabase non configuré';
+    const patch = { ...fields, annotated_by: by, annotated_at: new Date().toISOString() };
+    const { data, error } = await supabase.from('print_jobs').update(patch).eq('id', job.id).select().single();
+    if (error) return error.message;
+    patchLocal(data as PrintJob);
+    return null;
+  }, [supabase, patchLocal]);
+
+  const saveDetails = useCallback((job: PrintJob, details: PrintJobDetails, by: string) =>
+    update(job, details, by), [update]);
+
+  const addPhotos = useCallback(async (job: PrintJob, files: File[], by: string): Promise<string | null> => {
+    if (!supabase) return 'Supabase non configuré';
+    const current = job.photos ?? [];
+    const room = MAX_PRINT_PHOTOS - current.length;
+    if (room <= 0) return `${MAX_PRINT_PHOTOS} photos maximum`;
+    const added: string[] = [];
+    // Chaque photo est enregistrée dès son envoi : une erreur sur la suivante ne fait rien perdre
+    for (const file of files.slice(0, room)) {
+      let blob: Blob;
+      try { blob = await resizeToJpeg(file); } catch (e) { return `Photo « ${file.name} » : ${(e as Error).message}`; }
+      const path = photoPath(job.id);
+      const { error } = await supabase.storage.from(PRINT_PHOTOS_BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
+      if (error) return `Envoi de la photo impossible : ${error.message}`;
+      added.push(path);
+      const err = await update(job, { photos: [...current, ...added] }, by);
+      if (err) { await supabase.storage.from(PRINT_PHOTOS_BUCKET).remove([path]); return err; }
+    }
+    return files.length > room ? `${MAX_PRINT_PHOTOS} photos maximum : ${files.length - room} non ajoutée(s)` : null;
+  }, [supabase, update]);
+
+  const removePhoto = useCallback(async (job: PrintJob, path: string, by: string): Promise<string | null> => {
+    if (!supabase) return 'Supabase non configuré';
+    const err = await update(job, { photos: (job.photos ?? []).filter(p => p !== path) }, by);
+    if (err) return err;
+    await supabase.storage.from(PRINT_PHOTOS_BUCKET).remove([path]);
+    return null;
+  }, [supabase, update]);
+
+  const photoUrls = useCallback(async (paths: string[]): Promise<Record<string, string>> => {
+    if (!supabase || !paths.length) return {};
+    const { data } = await supabase.storage.from(PRINT_PHOTOS_BUCKET).createSignedUrls(paths, 3600);
+    const out: Record<string, string> = {};
+    data?.forEach(d => { if (d.path && d.signedUrl) out[d.path] = d.signedUrl; });
+    return out;
+  }, [supabase]);
+
+  const markShared = useCallback(async (job: PrintJob, names: string[], by: string): Promise<string | null> => {
+    if (!supabase) return 'Supabase non configuré';
+    const shared_with = [...new Set([...(job.shared_with ?? []), ...names])];
+    const { data, error } = await supabase.from('print_jobs')
+      .update({ shared_with, shared_by: by, shared_at: new Date().toISOString() }).eq('id', job.id).select().single();
+    if (error) return error.message;
+    patchLocal(data as PrintJob);
+    return null;
+  }, [supabase, patchLocal]);
+
+  const remove = useCallback(async (job: PrintJob): Promise<string | null> => {
+    if (!supabase) return 'Supabase non configuré';
+    if (job.result !== 'cancelled') return 'Seules les impressions annulées peuvent être supprimées';
+    const { data, error } = await supabase.from('print_jobs').delete().eq('id', job.id).select('id');
+    if (error) return error.message;
+    if (!data?.length) return 'Suppression refusée par la base';
+    if (job.photos?.length) await supabase.storage.from(PRINT_PHOTOS_BUCKET).remove(job.photos);
+    setJobs(prev => prev.filter(j => j.id !== job.id));
+    return null;
+  }, [supabase]);
+
+  return { jobs, saveDetails, addPhotos, removePhoto, photoUrls, markShared, remove };
 };

@@ -17,7 +17,9 @@ import LoginScreen from './components/LoginScreen';
 import AIAssistant, { ChatUIMessage, CHAT_WELCOME } from './components/AIAssistant';
 import LoanPanel from './components/LoanPanel';
 import ReservationPanel from './components/ReservationPanel';
-import { usePrinterStatuses } from './services/printerStatus';
+import { usePrinterStatuses, usePrintJobs } from './services/printerStatus';
+import { isSuperAdmin, canManageMember, protectSuperAdmin } from './services/superAdmin';
+import { configureNotifications } from './services/notificationService';
 import { createHistoryEntry, applyStockMovement, openUnit, applyCount, setOpenedLevel } from './services/stockUtils';
 import OrderPanel from './components/OrderPanel';
 import QRModal from './components/QRModal';
@@ -63,6 +65,9 @@ const App: React.FC = () => {
   const [qrMachine, setQrMachine] = useState<Machine | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  // Les mails partent par la fonction Supabase « send-notification »
+  useEffect(() => { configureNotifications(supabase); }, [supabase]);
+
   // Gestion de l'authentification
   useEffect(() => {
     if (!supabase) {
@@ -86,6 +91,7 @@ const App: React.FC = () => {
         // Admins Système prioritaires
         const superAdminMap: Record<string, string> = {
             'amirf.feiz@gmail.com': 'Farid Feiz',
+            'amir.farid.feiz@gmail.com': 'Compte Test',
             'f.moutki@gmail.com': 'Fahd Moutki'
         };
 
@@ -103,6 +109,9 @@ const App: React.FC = () => {
                 avatarColor: 'bg-indigo-600'
             };
         }
+
+        // Le superadmin reste Admin quoi qu'indique la table
+        if (member && isSuperAdmin(member)) member = { ...member, role: 'Admin', canManageStock: true };
 
         setCurrentUser(member || null);
         setAuthLoading(false);
@@ -131,6 +140,8 @@ const App: React.FC = () => {
   // Statut live des imprimantes Bambu — attend l'auth pour satisfaire la RLS policy.
   // Statut périmé (pont Raspberry arrêté) → OFFLINE, pour ne pas bloquer une réservation à tort.
   const { live: livePrinterStatuses } = usePrinterStatuses(supabase, !!currentUser, 'app-printer-status');
+  // Archive des impressions (pièce, résultat, réservation), affichée dans les réservations
+  const printArchive = usePrintJobs(supabase, !!currentUser);
 
   // Rappel J-1 : vérifie une fois par session les prêts à rendre demain
   const j1CheckedRef = useRef(false);
@@ -237,8 +248,13 @@ const App: React.FC = () => {
       }
   };
 
-  const handleAddMember = (m: Omit<TeamMember, 'id'>) => setTeamMembers([...teamMembers, { ...m, id: 'u' + Date.now() }]);
-  const handleUpdateMember = (id: string, upd: Partial<TeamMember>) => setTeamMembers(teamMembers.map(m => m.id === id ? { ...m, ...upd } : m));
+  // Toute modification de l'équipe passe par ce garde-fou (superadmin protégé)
+  const saveTeam = (next: TeamMember[]) => currentUser && setTeamMembers(protectSuperAdmin(teamMembers, next, currentUser));
+  const handleAddMember = (m: Omit<TeamMember, 'id'>) => {
+    if (isSuperAdmin(m) && teamMembers.some(isSuperAdmin)) return;
+    saveTeam([...teamMembers, { ...m, id: 'u' + Date.now() }]);
+  };
+  const handleUpdateMember = (id: string, upd: Partial<TeamMember>) => saveTeam(teamMembers.map(m => m.id === id ? { ...m, ...upd } : m));
 
   // Loans
   const handleAddLoan = (loan: Omit<LoanRecord, 'id'>) => {
@@ -285,9 +301,14 @@ const App: React.FC = () => {
       }
     }
   };
-  const handleUpdateMemberDetails = (m: TeamMember) => setTeamMembers(teamMembers.map(old => old.id === m.id ? m : old));
+  const handleUpdateMemberDetails = (m: TeamMember) => {
+    if (isSuperAdmin(m) && teamMembers.some(o => isSuperAdmin(o) && o.id !== m.id)) return; // e-mail réservé
+    saveTeam(teamMembers.map(old => old.id === m.id ? m : old));
+  };
 
   const handleDeleteMember = (id: string) => {
+     const target = teamMembers.find(m => m.id === id);
+     if (!currentUser || !target || !canManageMember(currentUser, target)) return;
      setConfirmModal({
         isOpen: true, title: "Supprimer membre", message: "Confirmer la suppression ?",
         onConfirm: () => deleteMember(id, teamMembers.filter(m => m.id !== id)), isDestructive: true
@@ -381,7 +402,7 @@ const App: React.FC = () => {
             {currentView === 'dashboard' && <Dashboard items={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} onChangeView={setCurrentView} supabase={supabase ?? undefined} />}
             {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} onOpenUnit={handleOpenUnit} onApplyCounts={handleApplyCounts} onSetOpenedLevel={handleSetOpenedLevel} currentUser={currentUser} />}
             {currentView === 'loans' && <LoanPanel loans={loans} items={items} members={teamMembers} currentUser={currentUser} onAddLoan={handleAddLoan} onReturnLoan={handleReturnLoan} />}
-            {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} printerStatuses={livePrinterStatuses} />}
+            {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} printerStatuses={livePrinterStatuses} printArchive={printArchive} items={items} settings={settings} />}
             {currentView === 'orders' && <OrderPanel items={items} />}
             {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} onShowQR={setQrMachine} currentUser={currentUser} printerStatuses={livePrinterStatuses} />}
             {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}

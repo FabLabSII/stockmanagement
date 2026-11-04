@@ -1,7 +1,11 @@
 
 import React, { useState, useMemo } from 'react';
-import { Reservation, Machine, TeamMember, ReservationStatus, PrinterStatus } from '../types';
-import { CalendarClock, Plus, CheckCircle, XCircle, AlertTriangle, ChevronLeft, ChevronRight, List, Archive, PlayCircle } from 'lucide-react';
+import { Reservation, Machine, TeamMember, ReservationStatus, PrinterStatus, PrintJob, InventoryItem, AppSettings } from '../types';
+import { PRINT_RESULT_LABEL, PrintArchive } from '../services/printerStatus';
+import { canDeletePrintJob, knownProjects, matchesPrintSearch } from '../services/printJobs';
+import PrintJobModal from './PrintJobModal';
+import ConfirmModal from './ConfirmModal';
+import { CalendarClock, Plus, CheckCircle, XCircle, AlertTriangle, ChevronLeft, ChevronRight, List, Archive, PlayCircle, Box, Camera, Pencil, Trash2, Search, GraduationCap } from 'lucide-react';
 
 interface ReservationPanelProps {
   reservations: Reservation[];
@@ -11,7 +15,39 @@ interface ReservationPanelProps {
   onAddReservation: (r: Omit<Reservation, 'id'>) => void;
   onUpdateReservationStatus: (id: string, status: ReservationStatus) => void;
   printerStatuses?: PrinterStatus[];
+  printArchive?: PrintArchive;
+  items?: InventoryItem[];
+  settings?: AppSettings;
 }
+
+const RESULT_STYLES: Record<PrintJob['result'], string> = {
+  finished:  'bg-emerald-50 text-emerald-700 border-emerald-200',
+  failed:    'bg-rose-50 text-rose-700 border-rose-200',
+  cancelled: 'bg-slate-50 text-slate-500 border-slate-200',
+};
+
+const fmtShort = (iso: string) =>
+  new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+const duration = (job: PrintJob) => {
+  if (!job.started_at) return '';
+  const min = Math.max(0, Math.round((new Date(job.ended_at).getTime() - new Date(job.started_at).getTime()) / 60000));
+  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
+};
+
+// Pastille « pièce imprimée » (nom, résultat, heure de fin) ; ouvre la fiche de l'impression
+const JobChip: React.FC<{ job: PrintJob; onOpen: () => void }> = ({ job, onOpen }) => (
+  <button
+    type="button"
+    onClick={onOpen}
+    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-medium max-w-full hover:brightness-95 ${RESULT_STYLES[job.result]}`}
+    title={`${PRINT_RESULT_LABEL[job.result]} le ${fmtShort(job.ended_at)}${duration(job) ? ` (${duration(job)})` : ''}${job.error_code ? ` · erreur ${job.error_code}` : ''}${job.project ? `\nProjet : ${job.project}` : ''}\nCliquer pour voir ou compléter`}
+  >
+    <Box className="w-3 h-3 shrink-0" />
+    <span className="truncate">{job.job_name || 'Sans nom'}</span>
+    {!!job.photos?.length && <Camera className="w-3 h-3 shrink-0 opacity-70" />}
+  </button>
+);
 
 const STATUS_STYLES: Record<ReservationStatus, string> = {
   'Confirmée':  'bg-emerald-100 text-emerald-700 border-emerald-200',
@@ -35,10 +71,32 @@ const CAL_COLORS = [
 const MONTH_FR = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
 
 const ReservationPanel: React.FC<ReservationPanelProps> = ({
-  reservations, machines, members, currentUser, onAddReservation, onUpdateReservationStatus, printerStatuses = []
+  reservations, machines, members, currentUser, onAddReservation, onUpdateReservationStatus, printerStatuses = [], printArchive, items = [], settings
 }) => {
+  const printJobs = printArchive?.jobs ?? [];
+  const [openJobId, setOpenJobId] = useState<number | null>(null);
+  const [deletingJob, setDeletingJob] = useState<PrintJob | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const [archiveSearch, setArchiveSearch] = useState('');
+  const openJob = printJobs.find(j => j.id === openJobId) ?? null;
+  const projects = useMemo(() => knownProjects(printJobs, items), [printJobs, items]);
+
+  const jobsByReservation = useMemo(() => {
+    const map = new Map<string, PrintJob[]>();
+    for (const j of printJobs) {
+      if (j.reservation_id) map.set(j.reservation_id, [...(map.get(j.reservation_id) ?? []), j]);
+    }
+    return map;
+  }, [printJobs]);
+  const [showArchive, setShowArchive] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [filterMachine, setFilterMachine] = useState<string>('all');
+  const archiveRows = useMemo(() => {
+    const machine = machines.find(m => m.id === filterMachine);
+    return printJobs.filter(j =>
+      (!machine || machine.name === j.printer_name || machine.serialNumber === j.printer_serial) &&
+      matchesPrintSearch(j, archiveSearch));
+  }, [printJobs, machines, filterMachine, archiveSearch]);
   const [filterStatus, setFilterStatus] = useState<'upcoming' | 'all'>('upcoming');
   const [conflict, setConflict] = useState<string | null>(null);
   const [selectedMember, setSelectedMember] = useState<string>(currentUser.name);
@@ -393,7 +451,14 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
                         <div>{new Date(r.dateStart).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
                         <div className="text-xs">→ {new Date(r.dateEnd).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
                       </td>
-                      <td className="px-6 py-4 max-w-[180px] truncate">{r.purpose}</td>
+                      <td className="px-6 py-4 max-w-[220px]">
+                        <div className="truncate">{r.purpose}</div>
+                        {jobsByReservation.has(r.id) && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {jobsByReservation.get(r.id)!.map(j => <JobChip key={j.id} job={j} onOpen={() => setOpenJobId(j.id)} />)}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-6 py-4">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${STATUS_STYLES[r.status]}`}>
                           {r.status}
@@ -447,6 +512,127 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
           </div>
         )}
       </div>
+
+      {/* ── Archive des impressions (pont Raspberry du FabLab) ─────────────── */}
+      {printJobs.length > 0 && (
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200">
+          <button
+            onClick={() => setShowArchive(!showArchive)}
+            className="w-full flex items-center justify-between p-4 sm:px-6 text-left"
+          >
+            <span className="font-bold text-slate-800 flex items-center gap-2">
+              <Box className="w-4 h-4 text-indigo-600" /> Impressions archivées
+              <span className="px-1.5 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500 font-medium">{printJobs.length}</span>
+            </span>
+            <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${showArchive ? 'rotate-90' : ''}`} />
+          </button>
+          {showArchive && (
+            <div className="border-t border-slate-100">
+              <div className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center gap-2">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input type="search" value={archiveSearch} onChange={e => setArchiveSearch(e.target.value)}
+                    placeholder="Rechercher : pièce, projet, classe, élève…"
+                    className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm" />
+                </div>
+                <span className="text-xs text-slate-400">
+                  {archiveRows.length} impression{archiveRows.length > 1 ? 's' : ''}{archiveRows.length > 100 ? ' (100 premières affichées)' : ''}
+                  {filterMachine !== 'all' ? ' · filtrées par machine' : ''}
+                </span>
+              </div>
+              {archiveError && (
+                <div className="mx-4 sm:mx-6 mb-3 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-600 text-sm flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" /> {archiveError}
+                </div>
+              )}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm text-slate-600">
+                  <thead className="bg-slate-50 text-slate-700 font-semibold">
+                    <tr>
+                      <th className="px-6 py-3">Fin</th>
+                      <th className="px-6 py-3">Imprimante</th>
+                      <th className="px-6 py-3">Pièce</th>
+                      <th className="px-6 py-3">Projet</th>
+                      <th className="px-6 py-3">Durée</th>
+                      <th className="px-6 py-3">Résultat</th>
+                      <th className="px-6 py-3">Réservation</th>
+                      <th className="px-6 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {archiveRows.slice(0, 100).map(j => (
+                      <tr key={j.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setOpenJobId(j.id)}>
+                        <td className="px-6 py-3 text-slate-500 whitespace-nowrap">{fmtShort(j.ended_at)}</td>
+                        <td className="px-6 py-3">{j.printer_name}</td>
+                        <td className="px-6 py-3 font-medium text-slate-900">
+                          <span className="inline-flex items-center gap-1.5">
+                            {j.job_name || <span className="text-slate-400 italic font-normal">Sans nom</span>}
+                            {!!j.photos?.length && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400 font-normal" title={`${j.photos.length} photo(s)`}>
+                                <Camera className="w-3 h-3" />{j.photos.length}
+                              </span>
+                            )}
+                          </span>
+                        </td>
+                        <td className="px-6 py-3 max-w-[200px]">
+                          {j.project ? <div className="truncate text-slate-800" title={j.project}>{j.project}</div> : <span className="text-slate-300">—</span>}
+                          {j.class_name && <div className="text-xs text-slate-400 flex items-center gap-1"><GraduationCap className="w-3 h-3" />{j.class_name}</div>}
+                        </td>
+                        <td className="px-6 py-3 text-slate-500 whitespace-nowrap">{duration(j) || '—'}</td>
+                        <td className="px-6 py-3">
+                          <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium border ${RESULT_STYLES[j.result]}`} title={j.error_code ? `Code erreur ${j.error_code}` : undefined}>
+                            {PRINT_RESULT_LABEL[j.result]}
+                          </span>
+                        </td>
+                        <td className="px-6 py-3 text-slate-500">
+                          {j.reserved_by || <span className="text-slate-300">Hors réservation</span>}
+                          {j.launched_by && j.launched_by !== j.reserved_by && <div className="text-xs text-slate-400">lancée par {j.launched_by}</div>}
+                        </td>
+                        <td className="px-6 py-3 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                          <button onClick={() => setOpenJobId(j.id)} title="Voir et compléter (projet, photos…)"
+                            className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors">
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          {canDeletePrintJob(j, currentUser) && (
+                            <button onClick={() => { setArchiveError(null); setDeletingJob(j); }} title="Supprimer (impression annulée)"
+                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors">
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {archiveRows.length === 0 && (
+                      <tr><td colSpan={8} className="px-6 py-8 text-center text-slate-400">Aucune impression ne correspond.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {openJob && printArchive && (
+        <PrintJobModal
+          key={openJob.id}
+          job={openJob}
+          archive={printArchive}
+          currentUser={currentUser}
+          reservation={reservations.find(r => r.id === openJob.reservation_id)}
+          projects={projects}
+          members={members}
+          settings={settings}
+          onClose={() => setOpenJobId(null)}
+        />
+      )}
+      <ConfirmModal
+        isOpen={!!deletingJob}
+        title="Supprimer l'impression annulée"
+        message={deletingJob ? `« ${deletingJob.job_name || 'Sans nom'} » (${deletingJob.printer_name}, ${fmtShort(deletingJob.ended_at)}) sera retirée de l'archive, avec ses photos.` : ''}
+        onConfirm={() => { const j = deletingJob; if (j && printArchive) printArchive.remove(j).then(err => setArchiveError(err)); }}
+        onClose={() => setDeletingJob(null)}
+      />
     </div>
   );
 };

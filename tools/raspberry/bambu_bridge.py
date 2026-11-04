@@ -19,8 +19,9 @@ Configuration : variables d'environnement (fichier /etc/fabstock-bridge.env via 
     HTTPS_PROXY=...     si le réseau du lycée impose un proxy (lu par requests)
     EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, EMAILJS_PRIVATE_KEY
                         mail en fin / échec d'impression (vides : notifications désactivées)
-    NOTIFY_ROLES=Admin  rôles prévenus (séparés par des virgules) ; NOTIFY_RESERVER=0 pour ne pas
-                        prévenir la personne qui a réservé l'imprimante
+    NOTIFY_ROLES=Admin  rôles prévenus (séparés par des virgules), ainsi que la personne qui a réservé
+                        l'imprimante (NOTIFY_RESERVER=0 pour ne pas la prévenir). Les Admin transfèrent
+                        ensuite le mail depuis FabStock à d'autres personnes s'ils le souhaitent.
 
 Usage :
     python3 bambu_bridge.py            # service permanent
@@ -106,6 +107,17 @@ def load_printers(env=os.environ) -> list[dict]:
     return printers
 
 
+def clean_job_name(d: dict) -> str:
+    """Nom lisible de la pièce : nom de la tâche, sinon nom du fichier sans chemin ni extension."""
+    name = (d.get("subtask_name") or d.get("gcode_file") or "").strip()
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    for ext in (".gcode.3mf", ".3mf", ".gcode", ".stl", ".STL"):
+        if name.endswith(ext):
+            name = name[: -len(ext)]
+            break
+    return name.strip()[:120]
+
+
 # ─── État d'une imprimante ────────────────────────────────────────────────────
 
 class PrinterState:
@@ -146,7 +158,7 @@ class PrinterState:
             started = self.job_started
         return {
             "kind": kind, "serial": self.serial, "name": self.name,
-            "file": (d.get("subtask_name") or d.get("gcode_file") or "").strip(),
+            "file": clean_job_name(d),
             "started": started, "ended": wall, "error": error,
         }
 
@@ -172,6 +184,7 @@ class PrinterState:
                 "remaining_min": int(d.get("mc_remaining_time", 0) or 0) if online else 0,
                 "nozzle_temp": round(float(d.get("nozzle_temper", 0) or 0), 1) if online else 0,
                 "bed_temp": round(float(d.get("bed_temper", 0) or 0), 1) if online else 0,
+                "job_name": (clean_job_name(d) or None) if online else None,
                 "source": SOURCE,
             }
 
@@ -192,10 +205,31 @@ class Supabase:
             "Prefer": "resolution=merge-duplicates,return=minimal",
         })
 
+    job_name_column = True   # passe à False si la migration print_jobs n'est pas encore appliquée
+    print_jobs_table = True
+
     def upsert(self, rows: list[dict]):
         stamp = datetime.now(timezone.utc).isoformat()
+        if not self.job_name_column:
+            rows = [{k: v for k, v in row.items() if k != "job_name"} for row in rows]
         r = self.session.post(f"{self.url}/rest/v1/printer_status?on_conflict=serial",
                               json=[{**row, "updated_at": stamp} for row in rows], timeout=15)
+        if r.status_code == 400 and self.job_name_column and "job_name" in r.text:
+            self.job_name_column = False
+            log("ℹ️  Colonne printer_status.job_name absente : appliquer la migration "
+                "supabase/migrations/20261104120000_print_jobs.sql (nom de la pièce non publié d'ici là)")
+            return self.upsert(rows)
+        r.raise_for_status()
+
+    def archive_print(self, row: dict):
+        """Ajoute une impression à l'archive print_jobs (ignoré si la table n'existe pas encore)."""
+        if not self.print_jobs_table:
+            return
+        r = self.session.post(f"{self.url}/rest/v1/print_jobs", json=row, timeout=15)
+        if r.status_code == 404 or (r.status_code == 400 and "print_jobs" in r.text):
+            self.print_jobs_table = False
+            log("ℹ️  Table print_jobs absente : appliquer la migration supabase/migrations/20261104120000_print_jobs.sql")
+            return
         r.raise_for_status()
 
     def select_data(self, table: str) -> list[dict]:
@@ -260,7 +294,7 @@ def format_event(event: dict, reservation: dict | None = None) -> dict:
     fmt = lambda ts: datetime.fromtimestamp(ts, PARIS).strftime("%d/%m/%Y %H:%M")
     lines = [f"Imprimante : {event['name']}"]
     if event["file"]:
-        lines.append(f"Fichier : {event['file']}")
+        lines.append(f"Pièce : {event['file']}")
     if event.get("started"):
         minutes = max(0, round((event["ended"] - event["started"]) / 60))
         lines += [f"Début : {fmt(event['started'])}", f"Fin : {fmt(event['ended'])}",
@@ -269,16 +303,32 @@ def format_event(event: dict, reservation: dict | None = None) -> dict:
         lines.append(f"Fin : {fmt(event['ended'])}")
     if reservation:
         classe = f" ({reservation['reservedClass']})" if reservation.get("reservedClass") else ""
-        lines.append(f"Réservation : {reservation.get('reservedBy', '')}{classe}")
-    what = f"« {event['file']} »" if event["file"] else "en cours"
+        lines += [f"Réservation : {reservation.get('reservedBy', '')}{classe}",
+                  "Transférer à d'autres personnes : FabStock → Réservations → Impressions archivées"]
+    else:
+        lines.append("Réservation : aucune — indiquez qui a lancé l'impression dans FabStock, puis transférez-lui ce mail")
+    what = f"de la pièce « {event['file']} »" if event["file"] else "en cours"
+    piece = f" : {event['file']}" if event["file"] else ""
     if event["kind"] == "finished":
-        return {"subject": f"✅ Impression terminée — {event['name']}",
+        return {"subject": f"✅ Impression terminée{piece} — {event['name']}",
                 "message": f"L'impression {what} est terminée sur {event['name']}. Pensez à retirer la pièce du plateau.",
                 "details": "\n".join(lines)}
     lines.append(f"Code erreur : 0x{event['error']:08X}" if event["error"] else "Code erreur : non communiqué")
-    return {"subject": f"❌ Impression échouée — {event['name']}",
+    return {"subject": f"❌ Impression échouée{piece} — {event['name']}",
             "message": f"L'impression {what} s'est arrêtée sur une erreur sur {event['name']}. Une vérification sur place est nécessaire.",
             "details": "\n".join(lines)}
+
+
+def archive_row(event: dict, reservation: dict | None) -> dict:
+    iso = lambda ts: datetime.fromtimestamp(ts, timezone.utc).isoformat() if ts else None
+    return {
+        "printer_serial": event["serial"], "printer_name": event["name"],
+        "job_name": event["file"] or None, "result": event["kind"],
+        "started_at": iso(event.get("started")), "ended_at": iso(event["ended"]),
+        "error_code": f"0x{event['error']:08X}" if event.get("error") else None,
+        "reservation_id": reservation.get("id") if reservation else None,
+        "reserved_by": reservation.get("reservedBy") if reservation else None,
+    }
 
 
 class Notifier:
@@ -304,13 +354,22 @@ class Notifier:
 
 
     def notify(self, event: dict):
+        """Fin d'impression : archive dans print_jobs (toujours), puis mails (fin / échec, si EmailJS est configuré)."""
         label = {"finished": "terminée", "failed": "échouée", "cancelled": "annulée"}[event["kind"]]
         log(f"🔔 [{event['name']}] impression {label}{' : ' + event['file'] if event['file'] else ''}")
-        if event["kind"] == "cancelled" or not self.enabled:
-            return  # annulation volontaire : personne à prévenir
         try:
             reservation = find_reservation(event, self.supabase.select_data("machines"),
                                            self.supabase.select_data("reservations"))
+        except requests.RequestException as e:
+            log(f"⚠️  Réservation introuvable (lecture Supabase) : {e}")
+            reservation = None
+        try:
+            self.supabase.archive_print(archive_row(event, reservation))
+        except requests.RequestException as e:
+            log(f"⚠️  Impression non archivée : {e}")
+        if event["kind"] == "cancelled" or not self.enabled:
+            return  # annulation volontaire : personne à prévenir
+        try:
             people = pick_recipients(event, self.supabase.select_data("team"), reservation)
         except requests.RequestException as e:
             log(f"⚠️  Notification impossible (lecture de l'équipe) : {e}")
