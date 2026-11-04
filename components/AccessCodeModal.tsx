@@ -59,7 +59,7 @@ const AccessCodeModal: React.FC<AccessCodeModalProps> = ({ printerName, authErro
               className="w-full px-3 py-2 border border-slate-200 rounded-xl text-lg font-mono tracking-[0.3em] text-center focus:ring-2 focus:ring-indigo-500 outline-none"
               placeholder="••••••••" />
           </div>
-          <p className="text-[11px] text-slate-400">Le code est transmis uniquement au pont FabLab : personne ne peut le relire dans FabStock.</p>
+          <p className="text-[11px] text-slate-400">Le code est transmis uniquement au pont FabLab : personne ne peut le relire dans la plateforme FabStock.</p>
           {result && (
             <div className={`p-3 rounded-xl text-sm flex items-center gap-2 border ${result.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-rose-50 border-rose-200 text-rose-600'}`}>
               {result.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />} {result.text}
