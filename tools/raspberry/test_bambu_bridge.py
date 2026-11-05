@@ -539,3 +539,30 @@ class FilamentsColumn(unittest.TestCase):
         self.assertNotIn("filaments", sent[1])
         self.assertEqual(sent[1]["filament_g"], 3)
         self.assertTrue(sb.print_jobs_table)                        # la table, elle, existe
+
+
+class TwoX1C(unittest.TestCase):
+    """Deux imprimantes du même modèle : la réservation doit être celle de la bonne X1C."""
+    M = [{"id": "m1", "name": "Bambu X1C 1", "model": "X1 Carbon"}, {"id": "m2", "name": "Bambu X1C 2", "model": "X1 Carbon"}]
+
+    def test_numeros_distincts(self):
+        self.assertEqual(b.name_score("Bambu X1C 1", "Bambu X1C 2"), 0)
+        self.assertEqual(b.name_score("Bambu X1C n°2", "Bambu X1C 2"), 3)
+        self.assertEqual(b.best_machines(self.M, "S1", "Bambu X1C 1"), {"m1"})
+        self.assertEqual(b.best_machines(self.M, "S2", "Bambu X1C 2"), {"m2"})
+
+    def test_nom_ambigu_aucune_correspondance(self):
+        same = [{"id": "m1", "name": "Bambu X1C"}, {"id": "m2", "name": "Bambu X1C"}]
+        self.assertEqual(b.best_machines(same, "S1", "Bambu X1C 1"), set())
+
+    def test_numero_de_serie_prioritaire(self):
+        m = [{"id": "m1", "name": "Bambu X1C 2", "serialNumber": "S1"}, {"id": "m2", "name": "Bambu X1C 1"}]
+        self.assertEqual(b.best_machines(m, "S1", "Bambu X1C 1"), {"m1"})
+        self.assertEqual(b.best_machines(m, "S2", "Bambu X1C 1"), {"m2"})   # m1 est rattachée à une autre imprimante
+
+    def test_reservation_de_la_bonne_imprimante(self):
+        res = [reservation(id="r2", machineId="m2")]
+        e1 = {**EVENT, "serial": "S1", "name": "Bambu X1C 1"}
+        e2 = {**EVENT, "serial": "S2", "name": "Bambu X1C 2"}
+        self.assertIsNone(b.find_reservation(e1, self.M, res))
+        self.assertEqual(b.find_reservation(e2, self.M, res)["id"], "r2")

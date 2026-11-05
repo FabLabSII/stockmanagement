@@ -4,6 +4,7 @@ import { Reservation, Machine, TeamMember, ReservationStatus, PrinterStatus, Pri
 import { PRINT_RESULT_LABEL, PrintArchive } from '../services/printerStatus';
 import { canDeletePrintJob, knownProjects, matchesPrintSearch } from '../services/printJobs';
 import { needsDeduction } from '../services/filamentStock';
+import { matchPrinter } from '../services/printerMatch';
 import PrintJobModal from './PrintJobModal';
 import ConfirmModal from './ConfirmModal';
 import { CalendarClock, Plus, CheckCircle, XCircle, AlertTriangle, ChevronLeft, ChevronRight, List, Archive, PlayCircle, Box, Camera, Pencil, Trash2, Search, GraduationCap } from 'lucide-react';
@@ -96,8 +97,11 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
   const [filterMachine, setFilterMachine] = useState<string>('all');
   const archiveRows = useMemo(() => {
     const machine = machines.find(m => m.id === filterMachine);
+    // Imprimante de la fiche : numéro de série, sinon meilleure correspondance de noms (impressions archivées)
+    const printers = [...new Map([...printJobs].reverse().map(j => [j.printer_serial, { serial: j.printer_serial, name: j.printer_name }])).values()];   // nom le plus récent
+    const printer = machine ? matchPrinter(machine, printers, machines) : undefined;
     return printJobs.filter(j =>
-      (!machine || machine.name === j.printer_name || machine.serialNumber === j.printer_serial) &&
+      (!machine || (printer ? j.printer_serial === printer.serial : machine.name === j.printer_name)) &&
       matchesPrintSearch(j, archiveSearch));
   }, [printJobs, machines, filterMachine, archiveSearch]);
   const [filterStatus, setFilterStatus] = useState<'upcoming' | 'all'>('upcoming');
@@ -124,18 +128,7 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
     if (!form.machineId || !printerStatuses.length) return null;
     const machine = machines.find(m => m.id === form.machineId);
     if (!machine) return null;
-    // 1. Correspondance par numéro de série (prioritaire)
-    if (machine.serialNumber) {
-      const bySerial = printerStatuses.find(p => p.serial === machine.serialNumber);
-      if (bySerial) return bySerial;
-    }
-    // 2. Correspondance par mots communs
-    const words = (s: string) => s.toLowerCase().replace(/[()]/g, ' ').split(/\s+/).filter(w => w.length > 0);
-    const machineWords = words(`${machine.name} ${machine.model || ''}`);
-    return printerStatuses.find(p => {
-      const printerWords = words(p.name);
-      return machineWords.filter(w => printerWords.includes(w)).length >= 2;
-    }) ?? null;
+    return matchPrinter(machine, printerStatuses, machines) ?? null;
   }, [form.machineId, machines, printerStatuses]);
   const now = new Date().toISOString().slice(0, 16);
 

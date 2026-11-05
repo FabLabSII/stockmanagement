@@ -8,7 +8,7 @@ Chaque imprimante est son propre broker MQTT : un client par machine.
 
 Credentials dans tools/.env.bambu (non versionné — ne jamais mettre les vraies valeurs ici) :
     BAMBU_SERIAL_1=00M00A000000001
-    BAMBU_NAME_1=Bambu A1 (FabLab)
+    BAMBU_NAME_1=Bambu X1C 1
     BAMBU_IP_1=192.168.1.101
     BAMBU_ACCESS_CODE_1=12345678
 

@@ -5,6 +5,7 @@ import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, Imag
 import MachineDetailModal from './MachineDetailModal';
 import AccessCodeModal from './AccessCodeModal';
 import PrinterControls from './PrinterControls';
+import { matchPrinter } from '../services/printerMatch';
 import type { CommandOutcome, PrinterCommand } from '../services/printerStatus';
 
 const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
@@ -18,22 +19,6 @@ const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
   INIT:    { label: 'Démarrage',     dot: 'bg-violet-400 animate-pulse', text: 'text-violet-600'  },
   OFFLINE: { label: 'Hors ligne',    dot: 'bg-slate-300',                text: 'text-slate-400'   },
   AUTH_ERROR: { label: "🔑 Code d'accès changé", dot: 'bg-amber-500',   text: 'text-amber-700'   },
-};
-
-const matchPrinter = (machine: Machine, statuses: PrinterStatus[]): PrinterStatus | undefined => {
-  // 1. Correspondance exacte par numéro de série (prioritaire, fiable même après renommage)
-  if (machine.serialNumber) {
-    const bySerial = statuses.find(p => p.serial === machine.serialNumber);
-    if (bySerial) return bySerial;
-  }
-  // 2. Correspondance par mots communs (garde les chiffres pour distinguer "1" de "2")
-  const words = (s: string) => s.toLowerCase().replace(/[()]/g, ' ').split(/\s+/).filter(w => w.length > 0);
-  const machineWords = words(`${machine.name} ${machine.model || ''}`);
-  return statuses.find(p => {
-    const printerWords = words(p.name);
-    const common = machineWords.filter(w => printerWords.includes(w));
-    return common.length >= 2;
-  });
 };
 
 interface MachineListProps {
@@ -222,7 +207,7 @@ const MachineList: React.FC<MachineListProps> = ({
               <h3 className="text-base font-bold text-slate-800">{machine.name}</h3>
               <p className="text-sm text-slate-500 mb-1">{machine.model}</p>
               {(() => {
-                const ps = matchPrinter(machine, printerStatuses);
+                const ps = matchPrinter(machine, printerStatuses, machines);
                 if (!ps) return null;
                 const cfg = LIVE_CFG[ps.state] ?? { label: ps.state, dot: 'bg-slate-400', text: 'text-slate-600' };
                 return (

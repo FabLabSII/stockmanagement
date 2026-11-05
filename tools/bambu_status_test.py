@@ -11,7 +11,7 @@ Credentials dans tools/.env.bambu :
     BAMBU_PASSWORD=votre_mot_de_passe
     BAMBU_REGION=us
 
-    BAMBU_SERIAL_1=XXXXXXXXXXXX   BAMBU_NAME_1=Bambu A1
+    BAMBU_SERIAL_1=XXXXXXXXXXXX   BAMBU_NAME_1=Bambu X1C 1
     BAMBU_SERIAL_2=YYYYYYYYYYYY   BAMBU_NAME_2=Bambu X1C
     (autant d'imprimantes que nécessaire)
 

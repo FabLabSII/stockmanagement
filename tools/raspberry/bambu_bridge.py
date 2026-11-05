@@ -139,7 +139,7 @@ def clean_job_name(d: dict) -> str:
 # ─── État d'une imprimante ────────────────────────────────────────────────────
 
 class PrinterState:
-    """Fusionne les rapports MQTT (l'A1 n'envoie que les champs modifiés) et calcule le statut."""
+    """Fusionne les rapports MQTT (certains rapports ne contiennent que les champs modifiés) et calcule le statut."""
 
     def __init__(self, serial: str, name: str, started: float):
         self.serial, self.name = serial, name
@@ -291,8 +291,8 @@ MAX_3MF_BYTES = 150 * 1024 * 1024
 
 
 def merge_report(data: dict, report: dict):
-    """Fusionne un rapport MQTT. L'AMS est fusionné bobine par bobine : certaines imprimantes (A1)
-    n'envoient que les champs modifiés, il ne faut pas perdre le reste de l'AMS."""
+    """Fusionne un rapport MQTT. L'AMS est fusionné bobine par bobine : certains rapports
+    ne contiennent que les champs modifiés, il ne faut pas perdre le reste de l'AMS."""
     for key, value in report.items():
         if key == "ams" and isinstance(value, dict) and isinstance(data.get("ams"), dict):
             old = data["ams"]
@@ -716,19 +716,46 @@ def parse_dt(value: str) -> datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=PARIS)
 
 
+def _words(s: str) -> list[str]:
+    """Mots en minuscules ; « n°2 », « no2 », « #2 » deviennent « 2 »."""
+    return [re.sub(r"^(?:n°|no|#)(\d+)$", r"\1", w) for w in s.lower().replace("(", " ").replace(")", " ").split()]
+
+
+def name_score(a: str, b: str) -> int:
+    """Mots communs entre deux noms ; 0 si leurs numéros d'exemplaire diffèrent (« X1C 1 » ≠ « X1C 2 »)."""
+    wa, wb = _words(a), _words(b)
+    num = lambda ws: {w for w in ws if w.isdigit()}
+    na, nb = num(wa), num(wb)
+    if na and nb and not na & nb:
+        return 0
+    return len(set(wa) & set(wb))
+
+
 def machine_matches(machine: dict, serial: str, printer_name: str) -> bool:
-    """Même règle que FabStock : numéro de série, sinon au moins deux mots en commun."""
+    """Numéro de série, sinon au moins deux mots en commun (sans conflit de numéro)."""
     if machine.get("serialNumber"):
         return machine["serialNumber"] == serial
-    words = lambda s: set(s.lower().replace("(", " ").replace(")", " ").split())
-    return len(words(f"{machine.get('name', '')} {machine.get('model', '')}") & words(printer_name)) >= 2
+    return name_score(f"{machine.get('name', '')} {machine.get('model', '')}", printer_name) >= 2
+
+
+def best_machines(machines: list[dict], serial: str, printer_name: str) -> set:
+    """Fiches Machine de FabStock correspondant à une imprimante (même règle que services/printerMatch.ts) :
+    numéro de série identique ; sinon la meilleure correspondance de noms, aucune en cas d'égalité."""
+    by_serial = {m.get("id") for m in machines if m.get("serialNumber") == serial}
+    if by_serial:
+        return by_serial
+    scored = [(name_score(f"{m.get('name', '')} {m.get('model', '')}", printer_name), m.get("id"))
+              for m in machines if not m.get("serialNumber")]
+    best = max((sc for sc, _ in scored), default=0)
+    winners = {mid for sc, mid in scored if sc == best}
+    return winners if best >= 2 and len(winners) == 1 else set()
 
 
 def find_reservation(event: dict, machines: list[dict], reservations: list[dict]) -> dict | None:
     """Réservation (non annulée) de cette imprimante qui chevauche l'impression."""
     ended = datetime.fromtimestamp(event["ended"], timezone.utc)
     started = datetime.fromtimestamp(event["started"], timezone.utc) if event.get("started") else ended - timedelta(hours=1)
-    ids = {m.get("id") for m in machines if machine_matches(m, event["serial"], event["name"])}
+    ids = best_machines(machines, event["serial"], event["name"])
     for r in reservations:
         start, end = parse_dt(r.get("dateStart", "")), parse_dt(r.get("dateEnd", ""))
         if r.get("machineId") in ids and r.get("status") != "Annulée" and start and end \
