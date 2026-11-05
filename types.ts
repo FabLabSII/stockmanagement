@@ -37,6 +37,8 @@ export interface StockHistoryEntry {
   remainingQuantity: number;
   user: string;
   project?: string;
+  // Détail lisible (ex. déduction de filament : « Impression « roue » : 12,5 g »)
+  note?: string;
 }
 
 export interface InventoryItem {
@@ -67,6 +69,9 @@ export interface InventoryItem {
   leadTimeDays?: number;
   // Inventaire physique : date ISO du dernier comptage
   lastCountedAt?: string;
+  // Filament : poids net d'une bobine (g, 1000 par défaut) et bobines RFID Bambu reconnues comme cet article
+  spoolNetWeightG?: number;
+  rfidSpools?: string[];
   history: StockHistoryEntry[];
 }
 
@@ -179,6 +184,32 @@ export interface FilamentUse {
   source: string | null;
 }
 
+// État d'un article avant / après une déduction de filament (pour l'annulation)
+export interface StockLevelSnapshot {
+  quantity: number;
+  openedQuantity?: number;
+  openedLevel?: number;
+  openedAt?: string;
+  isOpened?: boolean;
+}
+
+export interface StockDeductionLine {
+  item_id: string;
+  item_name: string;
+  grams: number;
+  slot: string | null;
+  uuid: string | null;      // bobine RFID associée à l'article à cette occasion
+  linked: boolean;          // l'association RFID a été créée par cette déduction
+  before: StockLevelSnapshot;
+  after: StockLevelSnapshot;
+}
+
+export interface StockDeduction {
+  by: string;
+  at: string;
+  lines: StockDeductionLine[];
+}
+
 export interface PrinterStatus {
   serial: string;
   name: string;
@@ -215,6 +246,7 @@ export interface PrintJob {
   material?: string | null;
   filament_g?: number | null;
   filaments?: FilamentUse[] | null;   // bobines utilisées, remplies par le pont
+  stock_deduction?: StockDeduction | null;   // filament retiré du stock (validé dans FabStock)
   notes?: string | null;
   photos?: string[] | null;
   annotated_by?: string | null;

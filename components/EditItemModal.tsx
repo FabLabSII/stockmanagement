@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { InventoryItem, Category, FabLabLocation } from '../types';
 import { X, Save } from 'lucide-react';
+import { DEFAULT_SPOOL_G, isFilamentItem } from '../services/filamentStock';
 
 interface EditItemModalProps {
   isOpen: boolean;
@@ -226,6 +227,37 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
                 )}
               </div>
             </fieldset>
+
+            {isFilamentItem({ name: '', description: '', category: Category.OTHER, ...formData } as InventoryItem) && (
+              <fieldset className="pt-4 border-t border-slate-100 space-y-3">
+                <legend className="text-xs font-bold text-slate-400 uppercase tracking-widest">Filament (impressions 3D)</legend>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                  <div className="space-y-1">
+                    <label htmlFor="spool-weight" className="text-sm font-medium text-slate-700">Poids net par bobine (g)</label>
+                    <input
+                      id="spool-weight"
+                      type="number"
+                      min="50"
+                      step="50"
+                      placeholder={`${DEFAULT_SPOOL_G} par défaut`}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                      value={formData.spoolNetWeightG ?? ''}
+                      onChange={(e) => setFormData({...formData, spoolNetWeightG: e.target.value === '' ? undefined : Math.max(1, parseInt(e.target.value) || DEFAULT_SPOOL_G)})}
+                    />
+                  </div>
+                  <div className="md:col-span-2 text-xs text-slate-500 space-y-1">
+                    <p>Sert à déduire le filament consommé par les impressions (fiche de l'impression → « Déduire du stock »).</p>
+                    {!!formData.rfidSpools?.length && (
+                      <p className="flex flex-wrap items-center gap-2">
+                        {formData.rfidSpools.length} bobine{formData.rfidSpools.length > 1 ? 's' : ''} RFID Bambu reconnue{formData.rfidSpools.length > 1 ? 's' : ''} comme cet article.
+                        <button type="button" onClick={() => setFormData({...formData, rfidSpools: []})}
+                          className="text-rose-600 hover:underline">Oublier ces bobines</button>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </fieldset>
+            )}
 
             <fieldset className="pt-4 border-t border-slate-100 space-y-3">
               <legend className="text-xs font-bold text-slate-400 uppercase tracking-widest">Approvisionnement</legend>

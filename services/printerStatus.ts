@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { PrinterStatus, PrintJob, PrintJobDetails } from '../types';
+import { PrinterStatus, PrintJob, PrintJobDetails, StockDeduction } from '../types';
 import { MAX_PRINT_PHOTOS, PRINT_PHOTOS_BUCKET, photoPath } from './printJobs';
 
 // Le pont Raspberry (tools/raspberry) réécrit chaque imprimante au moins toutes les 60 s.
@@ -175,6 +175,10 @@ export interface PrintArchive {
   photoUrls: (paths: string[]) => Promise<Record<string, string>>;
   /** Note les personnes à qui le mail a été transféré (cumulées avec les précédentes) */
   markShared: (job: PrintJob, names: string[], by: string) => Promise<string | null>;
+  /** Note la déduction du filament (refusée si l'impression a déjà été déduite) */
+  claimDeduction: (job: PrintJob, deduction: StockDeduction) => Promise<string | null>;
+  /** Efface la déduction (annulation) */
+  releaseDeduction: (job: PrintJob) => Promise<string | null>;
   /** Supprime une impression annulée et ses photos */
   remove: (job: PrintJob) => Promise<string | null>;
 }
@@ -278,6 +282,30 @@ export const usePrintJobs = (supabase: SupabaseClient | null | undefined, enable
     return null;
   }, [supabase, patchLocal]);
 
+  // Déduction du filament : posée seulement si personne ne l'a déjà faite (mise à jour conditionnelle)
+  const claimDeduction = useCallback(async (job: PrintJob, deduction: StockDeduction): Promise<string | null> => {
+    if (!supabase) return 'Supabase non configuré';
+    const { data, error } = await supabase.from('print_jobs')
+      .update({ stock_deduction: deduction }).eq('id', job.id).is('stock_deduction', null).select();
+    if (error) {
+      if (/stock_deduction/.test(error.message)) return 'Déduction non activée : appliquer la migration 20261106130000_filament_stock_deduction.sql';
+      return error.message;
+    }
+    if (!data?.length) return 'Cette impression a déjà été déduite du stock (par quelqu\'un d\'autre, à l\'instant).';
+    patchLocal(data[0] as PrintJob);
+    return null;
+  }, [supabase, patchLocal]);
+
+  const releaseDeduction = useCallback(async (job: PrintJob): Promise<string | null> => {
+    if (!supabase) return 'Supabase non configuré';
+    const { data, error } = await supabase.from('print_jobs')
+      .update({ stock_deduction: null }).eq('id', job.id).not('stock_deduction', 'is', null).select();
+    if (error) return error.message;
+    if (!data?.length) return 'Cette déduction a déjà été annulée.';
+    patchLocal(data[0] as PrintJob);
+    return null;
+  }, [supabase, patchLocal]);
+
   const remove = useCallback(async (job: PrintJob): Promise<string | null> => {
     if (!supabase) return 'Supabase non configuré';
     if (job.result !== 'cancelled') return 'Seules les impressions annulées peuvent être supprimées';
@@ -289,5 +317,5 @@ export const usePrintJobs = (supabase: SupabaseClient | null | undefined, enable
     return null;
   }, [supabase]);
 
-  return { jobs, saveDetails, addPhotos, removePhoto, photoUrls, markShared, remove };
+  return { jobs, saveDetails, addPhotos, removePhoto, photoUrls, markShared, claimDeduction, releaseDeduction, remove };
 };

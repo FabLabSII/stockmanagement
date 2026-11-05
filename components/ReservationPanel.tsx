@@ -3,6 +3,7 @@ import React, { useState, useMemo } from 'react';
 import { Reservation, Machine, TeamMember, ReservationStatus, PrinterStatus, PrintJob, InventoryItem, AppSettings } from '../types';
 import { PRINT_RESULT_LABEL, PrintArchive } from '../services/printerStatus';
 import { canDeletePrintJob, knownProjects, matchesPrintSearch } from '../services/printJobs';
+import { needsDeduction } from '../services/filamentStock';
 import PrintJobModal from './PrintJobModal';
 import ConfirmModal from './ConfirmModal';
 import { CalendarClock, Plus, CheckCircle, XCircle, AlertTriangle, ChevronLeft, ChevronRight, List, Archive, PlayCircle, Box, Camera, Pencil, Trash2, Search, GraduationCap } from 'lucide-react';
@@ -17,6 +18,8 @@ interface ReservationPanelProps {
   printerStatuses?: PrinterStatus[];
   printArchive?: PrintArchive;
   items?: InventoryItem[];
+  /** Applique les articles modifiés par une déduction de filament */
+  onApplyItems?: (changed: InventoryItem[]) => void;
   settings?: AppSettings;
 }
 
@@ -71,7 +74,7 @@ const CAL_COLORS = [
 const MONTH_FR = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
 
 const ReservationPanel: React.FC<ReservationPanelProps> = ({
-  reservations, machines, members, currentUser, onAddReservation, onUpdateReservationStatus, printerStatuses = [], printArchive, items = [], settings
+  reservations, machines, members, currentUser, onAddReservation, onUpdateReservationStatus, printerStatuses = [], printArchive, items = [], onApplyItems, settings
 }) => {
   const printJobs = printArchive?.jobs ?? [];
   const [openJobId, setOpenJobId] = useState<number | null>(null);
@@ -583,6 +586,11 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
                           <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium border ${RESULT_STYLES[j.result]}`} title={j.error_code ? `Code erreur ${j.error_code}` : undefined}>
                             {PRINT_RESULT_LABEL[j.result]}
                           </span>
+                          {j.stock_deduction ? (
+                            <div className="text-[10px] text-emerald-600 mt-0.5" title={`Filament déduit du stock par ${j.stock_deduction.by}`}>Stock ✓</div>
+                          ) : needsDeduction(j) ? (
+                            <div className="text-[10px] text-amber-600 font-semibold mt-0.5" title="Filament consommé à déduire du stock (ouvrir la fiche)">À déduire</div>
+                          ) : null}
                         </td>
                         <td className="px-6 py-3 text-slate-500">
                           {j.reserved_by || <span className="text-slate-300">Hors réservation</span>}
@@ -623,6 +631,8 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
           projects={projects}
           members={members}
           settings={settings}
+          items={items}
+          onApplyItems={onApplyItems}
           onClose={() => setOpenJobId(null)}
         />
       )}

@@ -199,6 +199,14 @@ La ligne « Filament : … » figure aussi dans le mail de fin. Le journal indiq
 `fichier de l'impression introuvable (gcode_file=…)`, utile pour vérifier où chaque mode d'envoi range le fichier.
 Mise en place : exécuter `supabase/migrations/20261106120000_filament_usage.sql` dans le SQL Editor.
 
+**Déduction du stock** (FabStock, fiche de l'impression → « Déduire du stock ») : l'article de
+l'inventaire est proposé (bobine RFID déjà reconnue, sinon matière + couleur), les grammes sont
+préremplis ; un Admin ou un membre « gestion du stock » valide d'un clic. Le niveau de la bobine
+entamée baisse (poids net par bobine réglable dans la fiche de l'article, 1000 g par défaut) ; une
+bobine terminée est retirée et la suivante entamée. Une impression ne peut être déduite qu'une fois ;
+la déduction s'annule depuis la même fiche. L'archive signale « À déduire » / « Stock ✓ ».
+Mise en place : `supabase/migrations/20261106130000_filament_stock_deduction.sql`.
+
 ## Pilotage depuis FabStock : pause, reprise, arrêt, éclairage
 
 Les Admin voient des boutons sous chaque imprimante (tableau de bord et page Machines) :

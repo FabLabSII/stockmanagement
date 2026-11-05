@@ -112,6 +112,9 @@ const ItemHistoryModal: React.FC<ItemHistoryModalProps> = ({ item, isOpen, onClo
                         Stock: {entry.remainingQuantity}
                       </div>
                     </div>
+                    {entry.note && (
+                      <p className="mt-2 text-xs text-slate-500">{entry.note}</p>
+                    )}
                     {entry.project && (
                       <div className="mt-2 flex items-center gap-1.5 text-xs text-indigo-600 bg-indigo-50 border border-indigo-100 rounded-lg px-2 py-1 w-fit">
                         <Tag className="w-3 h-3" />

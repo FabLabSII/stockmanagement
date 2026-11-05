@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Box, Camera, Trash2, Loader2, Save, ImageOff, Clock, User, AlertTriangle, Send, Search } from 'lucide-react';
-import { PrintJob, Reservation, TeamMember, AppSettings } from '../types';
+import { PrintJob, Reservation, TeamMember, AppSettings, InventoryItem } from '../types';
 import { sendNotification } from '../services/notificationService';
 import { PrintArchive, PRINT_RESULT_LABEL } from '../services/printerStatus';
 import { FilamentUsage } from './SpoolBadges';
+import FilamentDeduction from './FilamentDeduction';
 import { canDeletePrintJob, canEditPrintJob, canForwardPrintJob, forwardCandidates, forwardContent, sanitizeDetails, MAX_PRINT_PHOTOS } from '../services/printJobs';
 
 interface PrintJobModalProps {
@@ -14,6 +15,9 @@ interface PrintJobModalProps {
   projects: string[];
   members?: TeamMember[];
   settings?: AppSettings;
+  /** Inventaire : déduction du filament consommé (absent : bloc masqué) */
+  items?: InventoryItem[];
+  onApplyItems?: (changed: InventoryItem[]) => void;
   onClose: () => void;
 }
 
@@ -35,7 +39,7 @@ const durationLabel = (job: PrintJob) => {
 const inputCls = 'w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-slate-50 disabled:text-slate-500';
 const labelCls = 'text-[10px] font-black text-slate-400 uppercase tracking-widest';
 
-const PrintJobModal: React.FC<PrintJobModalProps> = ({ job, archive, currentUser, reservation, projects, members = [], settings, onClose }) => {
+const PrintJobModal: React.FC<PrintJobModalProps> = ({ job, archive, currentUser, reservation, projects, members = [], settings, items, onApplyItems, onClose }) => {
   const canEdit = canEditPrintJob(job, currentUser);
   const canDelete = canDeletePrintJob(job, currentUser);
   // Préremplissage depuis la réservation quand rien n'a encore été saisi
@@ -45,7 +49,7 @@ const PrintJobModal: React.FC<PrintJobModalProps> = ({ job, archive, currentUser
     class_name: job.class_name ?? (job.annotated_at ? '' : reservation?.reservedClass ?? ''),
     makers: job.makers ?? '',
     material: job.material ?? '',
-    filament_g: job.filament_g != null ? String(job.filament_g) : '',
+    filament_g: job.filament_g != null ? String(job.filament_g).replace('.', ',') : '',
     notes: job.notes ?? '',
   });
   const [busy, setBusy] = useState<'save' | 'photo' | 'delete' | 'send' | null>(null);
@@ -246,6 +250,13 @@ const PrintJobModal: React.FC<PrintJobModalProps> = ({ job, archive, currentUser
               </div>
             )}
           </div>
+
+          {/* Déduction du filament consommé */}
+          {items && onApplyItems && (
+            <FilamentDeduction
+              key={`${job.id}-${job.filament_g ?? ''}-${job.material ?? ''}-${job.filaments?.length ?? 0}`}
+              job={job} items={items} currentUser={currentUser} archive={archive} onApplyItems={onApplyItems} />
+          )}
 
           {/* Transfert du mail (Admin) */}
           {canForward && (

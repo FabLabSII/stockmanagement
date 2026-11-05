@@ -188,6 +188,24 @@ const App: React.FC = () => {
     setItems(updatedItems);
   };
 
+  // Déduction (ou annulation) du filament d'une impression : articles modifiés + alertes de seuil habituelles
+  const handleApplyItems = (changed: InventoryItem[]) => {
+    if (!currentUser || !changed.length || !(currentUser.canManageStock || currentUser.role === 'Admin')) return;
+    const byId = new Map(changed.map(i => [i.id, i]));
+    const notifRecipients = byRole(teamMembers, BROADCAST_ROLES).filter(m => m.id !== currentUser.id);
+    setItems(items.map(item => {
+      const next = byId.get(item.id);
+      if (!next) return item;
+      if (item.quantity > item.minQuantity && next.quantity <= next.minQuantity && next.quantity > 0) {
+        notifyLowStock(notifRecipients, next.name, next.quantity, next.minQuantity, settings, currentUser.name);
+      }
+      if (item.quantity <= item.minQuantity && next.quantity > next.minQuantity) {
+        notifyStockRestored(notifRecipients, next.name, next.quantity, settings, currentUser.name);
+      }
+      return next;
+    }));
+  };
+
   const handleUpdateItemDetails = (updatedItem: InventoryItem) => {
     setItems(items.map(i => i.id === updatedItem.id ? updatedItem : i));
   };
@@ -407,7 +425,7 @@ const App: React.FC = () => {
             {currentView === 'dashboard' && <Dashboard items={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} onChangeView={setCurrentView} supabase={supabase ?? undefined} onPrinterCommand={onPrinterCommand} />}
             {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} onOpenUnit={handleOpenUnit} onApplyCounts={handleApplyCounts} onSetOpenedLevel={handleSetOpenedLevel} currentUser={currentUser} />}
             {currentView === 'loans' && <LoanPanel loans={loans} items={items} members={teamMembers} currentUser={currentUser} onAddLoan={handleAddLoan} onReturnLoan={handleReturnLoan} />}
-            {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} printerStatuses={livePrinterStatuses} printArchive={printArchive} items={items} settings={settings} />}
+            {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} printerStatuses={livePrinterStatuses} printArchive={printArchive} items={items} onApplyItems={handleApplyItems} settings={settings} />}
             {currentView === 'orders' && <OrderPanel items={items} />}
             {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} onShowQR={setQrMachine} currentUser={currentUser} printerStatuses={livePrinterStatuses} onSetAccessCode={(serial, code) => setPrinterAccessCode(supabase, serial, code)} onPrinterCommand={onPrinterCommand} />}
             {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}
