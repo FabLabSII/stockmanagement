@@ -9,7 +9,7 @@
 #   • pont Bambu → Supabase (install.sh) et sa mise à jour automatique chaque nuit ;
 #   • SSH activé au démarrage, clés autorisées pour l'utilisateur ;
 #   • mises à jour de sécurité automatiques (unattended-upgrades) ;
-#   • chien de garde matériel : le Pi redémarre seul s'il se bloque ;
+#   • redémarrage automatique : le Pi redémarre seul s'il se bloque ;
 #   • synchronisation de l'heure (indispensable pour HTTPS et MQTT chiffré).
 set -euo pipefail
 
@@ -97,14 +97,14 @@ APT::Periodic::Unattended-Upgrade "1";
 EOF
   systemctl enable --now unattended-upgrades >/dev/null 2>&1 || true
 
-  echo "════ 5/6 Chien de garde et heure"
+  echo "════ 5/6 Redémarrage automatique et heure"
   if [[ -e /dev/watchdog ]]; then
     install -d /etc/systemd/system.conf.d
     printf '[Manager]\nRuntimeWatchdogSec=15s\nRebootWatchdogSec=2min\n' >/etc/systemd/system.conf.d/10-fabstock-watchdog.conf
     systemctl daemon-reexec
     echo " • redémarrage automatique si le système se bloque plus de 15 s"
   else
-    echo " • pas de chien de garde matériel détecté (ignoré)"
+    echo " • pas de redémarrage automatique possible : watchdog matériel absent (ignoré)"
   fi
   timedatectl set-ntp true 2>/dev/null || true
   echo " • synchronisation de l'heure : $(timedatectl show -p NTPSynchronized --value 2>/dev/null || echo '?')"

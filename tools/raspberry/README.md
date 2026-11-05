@@ -31,7 +31,7 @@ sudo tools/raspberry/setup-pi.sh
 | Mise à jour du pont | chaque nuit (3 h 30) depuis GitHub, seulement s'il y a du nouveau |
 | SSH | activé au démarrage ; `--ssh-key "…"` autorise la clé d'un PC |
 | Sécurité | correctifs Debian installés automatiquement |
-| Chien de garde | le Pi redémarre seul s'il se bloque |
+| Redémarrage automatique | le Pi redémarre seul s'il se bloque |
 | Heure | synchronisée automatiquement (nécessaire au chiffrement) |
 
 Accès SSH depuis un PC du FabLab, puis passage aux clés uniquement :
@@ -66,7 +66,7 @@ dans son journal).
 | `fabstock-bridge.service` | Service systemd, utilisateur sans droits, système en lecture seule |
 | `fabstock-bridge.env.example` | Modèle de configuration, copié dans `/etc/fabstock-bridge.env` |
 | `install.sh` | Installation et mise à jour (relançable) |
-| `setup-pi.sh` | Préparation complète du Pi (pont, SSH, mises à jour, chien de garde) |
+| `setup-pi.sh` | Préparation complète du Pi (pont, SSH, mises à jour, redémarrage automatique) |
 | `check.sh` | Diagnostic : IP du Pi, heure, Supabase, imprimantes |
 | `update.sh`, `fabstock-update.*` | Mise à jour nocturne depuis GitHub |
 
@@ -179,6 +179,20 @@ un (fonction `set_printer_access_code`), personne ne peut le relire depuis FabSt
 
 Nécessite la migration `supabase/migrations/20261104150000_printer_access_codes.sql` (après
 `20261104140000_team_emails_private.sql`). Sans elle, le pont fonctionne comme avant et le signale une fois.
+
+## Pont hors ligne : alerte par mail (surveillance du pont FabLab)
+
+Si le Pi est éteint, débranché ou privé d'Internet, il ne peut prévenir personne : c'est donc
+Supabase qui surveille. Toutes les 5 minutes, pg_cron appelle la fonction Edge `bridge-monitor` :
+
+- aucune donnée du pont depuis **10 minutes** → mail « ⚠️ Pont FabLab hors ligne » aux Admin (une seule fois par panne) ;
+- retour des données → mail « ✅ Pont FabLab de nouveau en ligne », avec la durée de l'interruption.
+
+Un redémarrage ou la mise à jour de 3 h 30 (quelques secondes) ne déclenche rien. Si EmailJS échoue,
+l'alerte est retentée 5 minutes plus tard. Mise en place : déployer la fonction
+(`npx supabase functions deploy bridge-monitor --no-verify-jwt --project-ref zroptqfkhmjljomhoebk`),
+puis exécuter `supabase/migrations/20261105120000_bridge_monitor.sql` dans le SQL Editor.
+Seuil réglable avec le secret `MONITOR_STALE_MIN`.
 
 ## Au quotidien
 
