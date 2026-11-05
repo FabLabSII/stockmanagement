@@ -114,27 +114,14 @@ create table maintenance ( id text primary key, data jsonb not null );
               </div>
             </div>
 
-            {/* EmailJS Config */}
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
-                  <Mail className="w-3 h-3" /> Notifications stock & prêts (EmailJS)
-                </h3>
-              </div>
-              <div className="space-y-4 bg-indigo-50/30 p-5 rounded-2xl border border-indigo-100/50">
-                  <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest ml-1">Service ID</label>
-                      <input type="text" placeholder="service_..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-mono" value={formData.emailjsServiceId || ''} onChange={e => setFormData({...formData, emailjsServiceId: e.target.value})} />
-                  </div>
-                  <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest ml-1">Template ID</label>
-                      <input type="text" placeholder="template_..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-mono" value={formData.emailjsTemplateId || ''} onChange={e => setFormData({...formData, emailjsTemplateId: e.target.value})} />
-                  </div>
-                  <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest ml-1">Public Key</label>
-                      <input type="text" placeholder="user_..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-mono" value={formData.emailjsPublicKey || ''} onChange={e => setFormData({...formData, emailjsPublicKey: e.target.value})} />
-                  </div>
-              </div>
+            {/* Notifications : envoyées par Supabase, rien à régler ici */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                <Mail className="w-3 h-3" /> Notifications par e-mail
+              </h3>
+              <p className="text-sm text-slate-500 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                Les notifications sont envoyées automatiquement par la plateforme.
+              </p>
             </div>
 
             <div className="pt-2">
