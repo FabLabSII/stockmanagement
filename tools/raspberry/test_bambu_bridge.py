@@ -353,3 +353,189 @@ class OptionalColumns(unittest.TestCase):
         self.assertNotIn("light", sent[1][0])
         self.assertIn("job_name", sent[1][0])
         self.assertTrue(sb.job_name_column)
+
+
+def ams_report(remain0=80, remain1=-1, tray_now="0", uuid0="A1B2C3D4E5F60718293A4B5C6D7E8F90"):
+    """Rapport AMS au format Bambu : A1 = PLA Basic rouge RFID, A2 = PETG d'une autre marque (sans RFID)."""
+    return {"ams": {"tray_now": tray_now, "ams": [{"id": "0", "humidity": "4", "tray": [
+        {"id": "0", "tray_type": "PLA", "tray_sub_brands": "PLA Basic", "tray_color": "C12E1FFF",
+         "tray_weight": "1000", "remain": remain0, "tray_uuid": uuid0},
+        {"id": "1", "tray_type": "PETG", "tray_sub_brands": "", "tray_color": "FFFFFFFF",
+         "tray_weight": "1000", "remain": remain1, "tray_uuid": "0" * 32},
+        {"id": "2"}, {"id": "3", "tray_type": ""}]}]}}
+
+
+def make_3mf(filaments, plates=None):
+    plates = plates or [(1, filaments)]
+    xml = "<config>" + "".join(
+        f'<plate><metadata key="index" value="{i}"/>' +
+        "".join(f'<filament id="{n}" type="{t}" color="#{c}" used_m="{m}" used_g="{g}"/>' for n, (t, c, g, m) in enumerate(fs, 1)) +
+        "</plate>" for i, fs in plates) + "</config>"
+    buf = __import__("io").BytesIO()
+    with __import__("zipfile").ZipFile(buf, "w") as z:
+        z.writestr("Metadata/slice_info.config", xml)
+        z.writestr("Metadata/plate_1.gcode", "G28")
+    return buf.getvalue()
+
+
+class FakeFTP:
+    def __init__(self, files, listing=None): self.files, self.listing, self.calls = files, listing or {}, []
+    def nlst(self, folder): return self.listing.get(folder, [])
+    def retrbinary(self, cmd, cb):
+        path = cmd[5:]; self.calls.append(path)
+        if path not in self.files:
+            raise b.ftplib.error_perm("550 introuvable")
+        cb(self.files[path])
+    def quit(self): pass
+
+
+class Spools(unittest.TestCase):
+    def test_bobines_publiees(self):
+        p = printer()
+        p.merge({"gcode_state": "IDLE", **ams_report()}, 1, wall=T0)
+        ams = p.payload(2)["ams"]
+        self.assertEqual([s["slot"] for s in ams], ["A1", "A2"])          # emplacements vides ignorés
+        self.assertEqual(ams[0], {"slot": "A1", "type": "PLA", "brand": "PLA Basic", "color": "C12E1F", "remain": 80,
+                                  "uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90", "weight": 1000, "active": True})
+        self.assertEqual((ams[1]["remain"], ams[1]["uuid"], ams[1]["brand"]), (None, None, None))   # bobine sans RFID
+        self.assertIsNone(p.payload(10_000)["ams"])                       # hors ligne
+
+    def test_rapport_partiel_ne_perd_pas_l_ams(self):
+        p = printer()
+        p.merge({"gcode_state": "IDLE", **ams_report()}, 1, wall=T0)
+        p.merge({"ams": {"tray_now": "1"}}, 2, wall=T0)                   # A1 : seul le champ modifié
+        p.merge({"ams": {"ams": [{"id": "0", "tray": [{"id": "0", "remain": 75}]}]}}, 3, wall=T0)
+        ams = p.payload(4)["ams"]
+        self.assertEqual([(s["slot"], s["remain"], s["active"]) for s in ams], [("A1", 75, False), ("A2", None, True)])
+        self.assertEqual(ams[0]["type"], "PLA")
+
+    def test_emplacement_actif(self):
+        self.assertEqual(b.active_slot({"ams": {"tray_now": "5"}}), "B2")
+        self.assertEqual(b.active_slot({"ams": {"tray_now": "254"}}), "Ext")
+        self.assertIsNone(b.active_slot({"ams": {"tray_now": "255"}}))
+        self.assertIsNone(b.active_slot({}))
+
+    def test_support_externe(self):
+        d = {"ams": {"tray_now": "254"}, "vt_tray": {"id": "254", "tray_type": "TPU", "tray_color": "000000FF", "remain": 0}}
+        [s] = b.ams_spools(d)
+        self.assertEqual((s["slot"], s["type"], s["active"], s["remain"]), ("Ext", "TPU", True, 0))
+
+
+class FileUsage(unittest.TestCase):
+    def test_lecture_du_3mf(self):
+        blob = make_3mf([("PLA", "C12E1F", "12.46", "4.18")])
+        self.assertEqual(b.read_3mf_usage(blob, None), [{"type": "PLA", "color": "C12E1F", "used_g": 12.46, "used_m": 4.18}])
+
+    def test_plateau_choisi(self):
+        blob = make_3mf(None, plates=[(1, [("PLA", "FFFFFF", "5", "1")]), (2, [("PETG", "000000", "30", "10")])])
+        self.assertEqual(b.read_3mf_usage(blob, 2)[0]["type"], "PETG")
+        self.assertEqual(b.plate_index("/data/Metadata/plate_2.gcode"), 2)
+
+    def test_emplacements_essayes(self):
+        c = b.file_candidates("/sdcard/roue.gcode.3mf", "roue")
+        self.assertEqual(c[0], "/roue.gcode.3mf")
+        self.assertIn("/cache/roue.gcode.3mf", c)
+        self.assertNotIn("/data/Metadata/plate_1.gcode", b.file_candidates("/data/Metadata/plate_1.gcode", "roue"))
+
+    def test_telechargement(self):
+        ftp = FakeFTP({"/cache/roue.gcode.3mf": make_3mf([("PLA", "C12E1F", "12.4", "4.1")])})
+        usage, path = b.fetch_file_usage("ip", "code", "/data/Metadata/plate_1.gcode", "roue", ftp_factory=lambda: ftp)
+        self.assertEqual((path, usage[0]["used_g"]), ("/cache/roue.gcode.3mf", 12.4))
+
+    def test_recherche_par_nom(self):
+        ftp = FakeFTP({"/cache/roue_v2_PLA.gcode.3mf": make_3mf([("PLA", "C12E1F", "8", "3")])},
+                      listing={"/cache": ["roue_v2_PLA.gcode.3mf", "autre.3mf"]})
+        usage, path = b.fetch_file_usage("ip", "code", "", "roue_v2", ftp_factory=lambda: ftp)
+        self.assertEqual(path, "/cache/roue_v2_PLA.gcode.3mf")
+
+    def test_fichier_introuvable(self):
+        self.assertEqual(b.fetch_file_usage("ip", "code", "", "roue", ftp_factory=lambda: FakeFTP({})), ([], None))
+
+
+def run_job(report_start, report_end, end_state="FINISH", percent=100):
+    p = printer()
+    p.merge({"gcode_state": "RUNNING", "subtask_name": "roue", "gcode_file": "/cache/roue.gcode.3mf", **report_start}, 1, wall=T0)
+    p.merge({"mc_percent": percent, **report_end}, 2, wall=T0 + 3000)
+    p.merge({"gcode_state": end_state}, 3, wall=T0 + 3600)
+    [e] = p.pop_events()
+    return e
+
+
+class Consumption(unittest.TestCase):
+    def test_suivi_pendant_l_impression(self):
+        e = run_job(ams_report(remain0=80), ams_report(remain0=78))
+        self.assertEqual(e["job"]["used"], ["A1"])
+        a1 = e["job"]["slots"]["A1"]
+        self.assertEqual((a1["remain"], a1["end"]["remain"]), (80, 78))
+        self.assertEqual((e["percent"], e["subtask"], e["gcode_file"]), (100, "roue", "/cache/roue.gcode.3mf"))
+
+    def test_grammes_du_fichier(self):
+        e = run_job(ams_report(remain0=80), ams_report(remain0=78))
+        [f] = b.filament_usage(e["job"], [{"type": "PLA", "color": "C12E1F", "used_g": 12.46, "used_m": 4.18}], 1.0)
+        self.assertEqual((f["slot"], f["used_g"], f["used_m"], f["source"]), ("A1", 12.5, 4.18, "fichier"))
+        self.assertEqual((f["remain_start"], f["remain_end"], f["uuid"]), (80, 78, "A1B2C3D4E5F60718293A4B5C6D7E8F90"))
+
+    def test_prorata_en_cas_d_echec(self):
+        e = run_job(ams_report(), ams_report(), end_state="FAILED", percent=40)
+        self.assertEqual(e["percent"], 40)
+        [f] = b.filament_usage(e["job"], [{"type": "PLA", "color": "C12E1F", "used_g": 50.0, "used_m": 16.0}], 0.4)
+        self.assertEqual((f["used_g"], f["source"]), (20.0, "fichier (40 %)"))
+
+    def test_sans_fichier_bobine_rfid(self):
+        e = run_job(ams_report(remain0=80), ams_report(remain0=77))
+        [f] = b.filament_usage(e["job"], [], 1.0)
+        self.assertEqual((f["used_g"], f["source"]), (30.0, "ams"))
+
+    def test_sans_fichier_bobine_classic(self):
+        e = run_job(ams_report(tray_now="1"), ams_report(tray_now="1"))
+        [f] = b.filament_usage(e["job"], [], 1.0)
+        self.assertEqual((f["slot"], f["type"], f["used_g"], f["source"]), ("A2", "PETG", None, None))
+
+    def test_deux_couleurs(self):
+        e = run_job(ams_report(tray_now="0"), ams_report(tray_now="1"))
+        self.assertEqual(e["job"]["used"], ["A1", "A2"])
+        usage = [{"type": "PETG", "color": "FFFFFF", "used_g": 5.0, "used_m": 1.0},
+                 {"type": "PLA", "color": "C12E1F", "used_g": 20.0, "used_m": 7.0}]
+        out = b.filament_usage(e["job"], usage, 1.0)
+        self.assertEqual([(f["slot"], f["used_g"]) for f in out], [("A1", 20.0), ("A2", 5.0)])
+
+    def test_bobine_changee_pendant_l_impression(self):
+        e = run_job(ams_report(remain0=2), ams_report(remain0=100, uuid0="F" * 32))
+        a1 = e["job"]["slots"]["A1"]
+        self.assertEqual((a1["uuid"], a1["remain"]), ("F" * 32, 100))   # nouvelle bobine : on repart d'elle
+
+    def test_archive_et_mail(self):
+        e = run_job(ams_report(remain0=80), ams_report(remain0=78))
+        e["filaments"] = b.filament_usage(e["job"], [{"type": "PLA", "color": "C12E1F", "used_g": 12.46, "used_m": 4.18}], 1.0)
+        row = b.archive_row(e, None)
+        self.assertEqual((row["filament_g"], row["material"], len(row["filaments"])), (12.5, "PLA", 1))
+        self.assertIn("Filament : PLA Basic [A1] : 12,5 g", b.format_event(e)["details"])
+        e["filaments"] = [{"slot": "A2", "type": "PETG", "used_g": None, "source": None}]
+        row = b.archive_row(e, None)
+        self.assertNotIn("filament_g", row)                         # masse inconnue : à saisir dans la fiche
+        self.assertIn("PETG [A2] : quantité à saisir", b.format_event(e)["details"])
+        self.assertNotIn("filaments", b.archive_row({**EVENT}, None))
+
+    def test_notifier_ne_bloque_jamais(self):
+        n = b.Notifier(None, env={})
+        n.printers = {"A1SERIAL": {"ip": "192.0.2.1", "code": "x"}}
+        b.fetch_file_usage, old = (lambda *a, **k: (_ for _ in ()).throw(OSError("refusé"))), b.fetch_file_usage
+        try:
+            e = run_job(ams_report(remain0=80), ams_report(remain0=77))
+            self.assertEqual(n.filaments(e)[0]["used_g"], 30.0)      # repli sur les bobines RFID
+        finally:
+            b.fetch_file_usage = old
+
+
+class FilamentsColumn(unittest.TestCase):
+    def test_colonne_absente(self):
+        class R:
+            def __init__(self, code, text=""): self.status_code, self.text = code, text
+            def raise_for_status(self): pass
+        sb = b.Supabase("http://x", "k")
+        sent, replies = [], [R(400, "Could not find the 'filaments' column of 'print_jobs' in the schema cache"), R(201)]
+        sb.session.post = lambda url, json, timeout: (sent.append(json), replies.pop(0))[1]
+        sb.archive_print({"job_name": "roue", "filaments": [], "filament_g": 3})
+        self.assertNotIn("filaments", sent[1])
+        self.assertEqual(sent[1]["filament_g"], 3)
+        self.assertTrue(sb.print_jobs_table)                        # la table, elle, existe

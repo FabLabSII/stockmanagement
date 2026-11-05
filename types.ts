@@ -151,6 +151,34 @@ export interface Reservation {
   status: ReservationStatus;
 }
 
+// Bobine chargée dans l'AMS (A1…D4) ou sur le support externe (Ext), publiée par le pont
+export interface AmsSpool {
+  slot: string;
+  type: string;            // PLA, PETG…
+  brand: string | null;    // « PLA Basic »… (bobines Bambu)
+  color: string | null;    // RRGGBB
+  remain: number | null;   // % restant (bobines Bambu RFID), null si inconnu
+  uuid: string | null;     // identifiant RFID unique de la bobine
+  weight: number | null;   // poids nominal (g)
+  active: boolean;         // en cours d'utilisation
+}
+
+// Filament consommé par une impression archivée (une ligne par bobine)
+export interface FilamentUse {
+  slot: string | null;
+  type: string | null;
+  brand: string | null;
+  color: string | null;
+  uuid: string | null;
+  weight: number | null;
+  remain_start: number | null;
+  remain_end: number | null;
+  used_g: number | null;
+  used_m: number | null;
+  // « fichier » (trancheur), « fichier (40 %) » (prorata), « ams » (baisse du % RFID), null : à saisir
+  source: string | null;
+}
+
 export interface PrinterStatus {
   serial: string;
   name: string;
@@ -163,6 +191,7 @@ export interface PrinterStatus {
   job_name?: string | null;
   // Éclairage de la chambre (null : l'imprimante n'en signale pas)
   light?: 'on' | 'off' | null;
+  ams?: AmsSpool[] | null;
   updated_at: string;
 }
 
@@ -185,6 +214,7 @@ export interface PrintJob {
   makers?: string | null;
   material?: string | null;
   filament_g?: number | null;
+  filaments?: FilamentUse[] | null;   // bobines utilisées, remplies par le pont
   notes?: string | null;
   photos?: string[] | null;
   annotated_by?: string | null;

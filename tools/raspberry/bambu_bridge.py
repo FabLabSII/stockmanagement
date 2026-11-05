@@ -35,14 +35,19 @@ Usage :
     python3 bambu_bridge.py --test-email --env /etc/fabstock-bridge.env   # mail d'essai aux admins
 """
 
+import ftplib
+import io
 import json
 import os
+import re
 import signal
 import socket
 import ssl
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
+import zipfile
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 
@@ -148,6 +153,9 @@ class PrinterState:
         self.auth_error = False      # l'imprimante refuse le code d'accès
         self.acks: dict[str, dict] = {}   # accusés de réception des commandes : {sequence_id: réponse}
         self.stopped_by: str | None = None  # arrêt demandé depuis FabStock (par qui)
+        self.job_slots: dict[str, dict] = {}   # bobines vues pendant l'impression (état au début, « end » à la fin)
+        self.job_used: list[str] = []          # emplacements utilisés pendant l'impression
+        self.job_percent = 0                   # avancement maximal observé
         self.lock = threading.Lock()
 
     def record_ack(self, message: dict) -> bool:
@@ -190,15 +198,35 @@ class PrinterState:
         wall = time.time() if wall is None else wall
         with self.lock:
             before = self.data.get("gcode_state")
-            self.data.update(report)
+            merge_report(self.data, report)
             self.last_msg = now
             after = self.data.get("gcode_state")
             if after in ACTIVE_STATES and self.job_started is None:
                 self.job_started = wall
+                self.job_slots, self.job_used, self.job_percent = {}, [], 0
+            if after in ACTIVE_STATES:
+                self._track_job()
             if before in ACTIVE_STATES and after in ("FINISH", "FAILED"):
                 self.events.append(self._event(after, wall))
                 self.job_started = None
                 self.stopped_by = None
+                self.job_slots, self.job_used, self.job_percent = {}, [], 0
+
+    def _track_job(self):
+        """Pendant une impression : bobines au début et à la fin, emplacements utilisés, avancement."""
+        d = self.data
+        for spool in ams_spools(d):
+            slot = spool["slot"]
+            snap = {k: v for k, v in spool.items() if k != "active"}
+            if slot not in self.job_slots or self.job_slots[slot].get("uuid") != snap.get("uuid"):
+                self.job_slots[slot] = dict(snap)   # nouvelle bobine dans cet emplacement : nouveau départ
+            self.job_slots[slot]["end"] = snap
+            if spool["active"] and d.get("gcode_state") == "RUNNING" and slot not in self.job_used:
+                self.job_used.append(slot)
+        try:
+            self.job_percent = max(self.job_percent, int(d.get("mc_percent", 0) or 0))
+        except (TypeError, ValueError):
+            pass
 
     def _event(self, state: str, wall: float) -> dict:
         d = self.data
@@ -214,6 +242,9 @@ class PrinterState:
             "file": clean_job_name(d),
             "started": started, "ended": wall, "error": error,
             **({"stopped_by": self.stopped_by} if self.stopped_by and state != "FINISH" else {}),
+            "job": {"slots": {k: dict(v) for k, v in self.job_slots.items()}, "used": list(self.job_used)},
+            "percent": 100 if state == "FINISH" else self.job_percent,
+            "gcode_file": d.get("gcode_file") or "", "subtask": d.get("subtask_name") or "",
         }
 
     def pop_events(self) -> list[dict]:
@@ -227,7 +258,7 @@ class PrinterState:
             if self.auth_error:
                 return {"serial": self.serial, "name": self.name, "state": AUTH_ERROR_STATE, "percent": 0,
                         "remaining_min": 0, "nozzle_temp": 0, "bed_temp": 0, "job_name": None, "light": None,
-                        "source": SOURCE}
+                        "ams": None, "source": SOURCE}
             if self.last_msg == 0 and now - self.started < STALE_S:
                 return None
             online = self.last_msg > 0 and now - self.last_msg < STALE_S
@@ -244,6 +275,7 @@ class PrinterState:
                 "bed_temp": round(float(d.get("bed_temper", 0) or 0), 1) if online else 0,
                 "job_name": (clean_job_name(d) or None) if online else None,
                 "light": self.light() if online else None,
+                "ams": (ams_spools(d) or None) if online else None,
                 "source": SOURCE,
             }
 
@@ -251,14 +283,312 @@ class PrinterState:
         return payload != self.last_pushed or now - self.last_push_at >= HEARTBEAT_S
 
 
+# ─── Bobines (AMS) et filament consommé ───────────────────────────────────────
+
+NO_UUID = "0" * 32
+FTP_PORT = int(os.environ.get("BAMBU_FTP_PORT", "990"))
+MAX_3MF_BYTES = 150 * 1024 * 1024
+
+
+def merge_report(data: dict, report: dict):
+    """Fusionne un rapport MQTT. L'AMS est fusionné bobine par bobine : certaines imprimantes (A1)
+    n'envoient que les champs modifiés, il ne faut pas perdre le reste de l'AMS."""
+    for key, value in report.items():
+        if key == "ams" and isinstance(value, dict) and isinstance(data.get("ams"), dict):
+            old = data["ams"]
+            merged = {**old, **{k: v for k, v in value.items() if k != "ams"}}
+            if isinstance(value.get("ams"), list):
+                # Union par identifiant : un rapport partiel ne mentionne que les unités / bobines modifiées
+                units = {str(u.get("id")): u for u in old.get("ams") or [] if isinstance(u, dict)}
+                for unit in value["ams"]:
+                    if not isinstance(unit, dict):
+                        continue
+                    uid = str(unit.get("id"))
+                    before = units.get(uid, {})
+                    new_unit = {**before, **unit}
+                    if isinstance(unit.get("tray"), list):
+                        trays = {str(t.get("id")): t for t in before.get("tray") or [] if isinstance(t, dict)}
+                        for t in unit["tray"]:
+                            if isinstance(t, dict):
+                                tid = str(t.get("id"))
+                                # Emplacement vidé : l'imprimante n'envoie plus que son identifiant
+                                trays[tid] = t if set(t) <= {"id"} else {**trays.get(tid, {}), **t}
+                        new_unit["tray"] = sorted(trays.values(), key=lambda t: int(t.get("id", 0)) if str(t.get("id", "0")).isdigit() else 0)
+                    units[uid] = new_unit
+                merged["ams"] = sorted(units.values(), key=lambda u: int(u.get("id", 0)) if str(u.get("id", "0")).isdigit() else 0)
+            elif "ams" in old:
+                merged["ams"] = old["ams"]
+            data["ams"] = merged
+        elif key == "vt_tray" and isinstance(value, dict) and isinstance(data.get("vt_tray"), dict):
+            data["vt_tray"] = {**data["vt_tray"], **value}
+        else:
+            data[key] = value
+
+
+def _spool(tray: dict, slot: str, active: bool) -> dict | None:
+    kind = (tray.get("tray_type") or "").strip()
+    if not kind:
+        return None   # emplacement vide
+    try:
+        remain = int(tray.get("remain", -1))
+    except (TypeError, ValueError):
+        remain = -1
+    try:
+        weight = int(float(tray.get("tray_weight") or 0)) or None
+    except (TypeError, ValueError):
+        weight = None
+    uuid = (tray.get("tray_uuid") or "").strip().upper()
+    color = (tray.get("tray_color") or "").strip()[:6].upper()
+    return {
+        "slot": slot, "type": kind, "brand": (tray.get("tray_sub_brands") or "").strip() or None,
+        "color": color if re.fullmatch(r"[0-9A-F]{6}", color) else None,
+        "remain": remain if 0 <= remain <= 100 else None,
+        "uuid": uuid if uuid and uuid != NO_UUID else None,   # bobine Bambu à puce RFID
+        "weight": weight, "active": active,
+    }
+
+
+def active_slot(data: dict) -> str | None:
+    """Emplacement en cours d'utilisation : « A1 »…« D4 » (AMS), « Ext » (support externe), None."""
+    try:
+        now = int((data.get("ams") or {}).get("tray_now", 255))
+    except (TypeError, ValueError):
+        return None
+    if now == 254:
+        return "Ext"
+    if 0 <= now < 64:
+        return f"{chr(65 + now // 4)}{now % 4 + 1}"
+    return None
+
+
+def ams_spools(data: dict) -> list[dict]:
+    """Bobines chargées (AMS puis support externe), au format publié dans printer_status.ams."""
+    current, out = active_slot(data), []
+    for unit in (data.get("ams") or {}).get("ams") or []:
+        try:
+            letter = chr(65 + int(unit.get("id", 0)))
+        except (TypeError, ValueError):
+            continue
+        for tray in unit.get("tray") or []:
+            try:
+                slot = f"{letter}{int(tray.get('id', 0)) + 1}"
+            except (TypeError, ValueError):
+                continue
+            spool = _spool(tray, slot, slot == current)
+            if spool:
+                out.append(spool)
+    if isinstance(data.get("vt_tray"), dict):
+        spool = _spool(data["vt_tray"], "Ext", current == "Ext")
+        if spool:
+            out.append(spool)
+    return out
+
+
+class ImplicitFTPS(ftplib.FTP_TLS):
+    """FTPS implicite (port 990) des imprimantes Bambu, avec réutilisation de la session TLS
+    sur le canal de données (exigée par leur serveur)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._sock = None
+
+    @property
+    def sock(self):
+        return self._sock
+
+    @sock.setter
+    def sock(self, value):
+        if value is not None and not isinstance(value, ssl.SSLSocket):
+            value = self.context.wrap_socket(value, server_hostname=self.host)
+        self._sock = value
+
+    def ntransfercmd(self, cmd, rest=None):
+        conn, size = ftplib.FTP.ntransfercmd(self, cmd, rest)
+        if self._prot_p:
+            conn = self.context.wrap_socket(conn, server_hostname=self.host, session=self.sock.session)
+        return conn, size
+
+
+def file_candidates(gcode_file: str, subtask: str) -> list[str]:
+    """Emplacements probables du fichier de l'impression sur la carte de l'imprimante."""
+    out = []
+    g = (gcode_file or "").strip().replace("\\", "/")
+    if g.lower().endswith(".3mf") and not g.startswith("/data/"):
+        g = re.sub(r"^/?sdcard/", "/", g)
+        out.append(g if g.startswith("/") else "/" + g)
+    name = (subtask or "").strip()
+    if name:
+        base = re.sub(r"(\.gcode)?\.3mf$", "", name, flags=re.I)
+        for folder in ("/", "/cache/", "/model/"):
+            for ext in (".gcode.3mf", ".3mf"):
+                out.append(f"{folder}{base}{ext}")
+    return list(dict.fromkeys(out))
+
+
+def plate_index(gcode_file: str) -> int | None:
+    m = re.search(r"plate_(\d+)\.gcode", gcode_file or "")
+    return int(m.group(1)) if m else None
+
+
+def parse_slice_info(xml_bytes: bytes, plate: int | None = None) -> list[dict]:
+    """Filaments d'un plateau (Metadata/slice_info.config du .3mf) : type, couleur, grammes, mètres."""
+    root = ET.fromstring(xml_bytes)
+    plates = root.findall("plate")
+    def index(pl):
+        for md in pl.findall("metadata"):
+            if md.get("key") == "index":
+                try:
+                    return int(md.get("value"))
+                except (TypeError, ValueError):
+                    return None
+        return None
+    chosen = next((pl for pl in plates if plate is not None and index(pl) == plate), None)
+    if chosen is None:
+        with_filament = [pl for pl in plates if pl.findall("filament")]
+        chosen = with_filament[0] if len(with_filament) >= 1 else None
+    out = []
+    for f in (chosen.findall("filament") if chosen is not None else []):
+        try:
+            grams, meters = float(f.get("used_g") or 0), float(f.get("used_m") or 0)
+        except ValueError:
+            continue
+        if grams <= 0 and meters <= 0:
+            continue
+        color = (f.get("color") or "").lstrip("#")[:6].upper()
+        out.append({"type": (f.get("type") or "").strip() or None,
+                    "color": color if re.fullmatch(r"[0-9A-F]{6}", color) else None,
+                    "used_g": round(grams, 2), "used_m": round(meters, 2)})
+    return out
+
+
+def read_3mf_usage(blob: bytes, plate: int | None) -> list[dict]:
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        try:
+            return parse_slice_info(z.read("Metadata/slice_info.config"), plate)
+        except KeyError:
+            return []
+
+
+def fetch_file_usage(ip: str, code: str, gcode_file: str, subtask: str,
+                     ftp_factory=None, timeout: float = 20) -> tuple[list[dict], str | None]:
+    """Télécharge le .3mf de l'impression (FTPS local) et en lit la consommation prévue par le trancheur.
+    Renvoie (filaments, chemin du fichier) ; ([], None) si le fichier est introuvable."""
+    if ftp_factory is None:
+        def ftp_factory():
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            ftp = ImplicitFTPS(context=ctx, timeout=timeout)
+            ftp.connect(ip, FTP_PORT)
+            ftp.login("bblp", code)
+            ftp.prot_p()
+            return ftp
+    candidates = file_candidates(gcode_file, subtask)
+    if not candidates:
+        return [], None
+    ftp = ftp_factory()
+    try:
+        # Si aucun chemin attendu n'existe, cherche le .3mf le plus proche du nom de la pièce
+        base = re.sub(r"(\.gcode)?\.3mf$", "", (subtask or "").strip(), flags=re.I).lower()
+        if base:
+            for folder in ("/", "/cache"):
+                try:
+                    names = ftp.nlst(folder)
+                except ftplib.all_errors:
+                    continue
+                for n in names:
+                    leaf = n.rsplit("/", 1)[-1]
+                    if leaf.lower().endswith(".3mf") and leaf.lower().startswith(base):
+                        path = n if n.startswith("/") else f"{folder.rstrip('/')}/{leaf}"
+                        if path not in candidates:
+                            candidates.append(path)
+        for path in candidates:
+            buf = io.BytesIO()
+            try:
+                def sink(chunk):
+                    if buf.tell() + len(chunk) > MAX_3MF_BYTES:
+                        raise RuntimeError("fichier trop volumineux")
+                    buf.write(chunk)
+                ftp.retrbinary(f"RETR {path}", sink)
+            except (*ftplib.all_errors, RuntimeError):
+                continue
+            try:
+                return read_3mf_usage(buf.getvalue(), plate_index(gcode_file)), path
+            except (zipfile.BadZipFile, ET.ParseError):
+                continue
+        return [], None
+    finally:
+        try:
+            ftp.quit()
+        except ftplib.all_errors:
+            pass
+
+
+def filament_usage(job: dict, file_usage: list[dict], ratio: float) -> list[dict]:
+    """Bobines utilisées par une impression et grammes consommés.
+    job : {"slots": {emplacement: {bobine au début, "end": bobine à la fin}}, "used": [emplacements actifs]}
+    Priorité : fichier de l'impression (au prorata de l'avancement) ; sinon baisse du % des bobines RFID."""
+    slots, used = job.get("slots") or {}, list(job.get("used") or [])
+    entries = []
+    for slot in used:
+        start = slots.get(slot) or {}
+        end = start.get("end") or start
+        e = {k: start.get(k) for k in ("slot", "type", "brand", "color", "uuid", "weight")}
+        e.update({"remain_start": start.get("remain"), "remain_end": end.get("remain"),
+                  "used_g": None, "used_m": None, "source": None})
+        entries.append(e)
+
+    remaining = list(file_usage)
+    def take(entry):
+        if not remaining:
+            return None
+        same = lambda f: (f["type"] or "").upper() == (entry.get("type") or "").upper()
+        exact = [f for f in remaining if same(f) and f["color"] and f["color"] == entry.get("color")]
+        pick = (exact or [f for f in remaining if same(f)] or ([remaining[0]] if len(remaining) == 1 == len(entries) else []))
+        if not pick:
+            return None
+        remaining.remove(pick[0])
+        return pick[0]
+
+    for e in entries:
+        f = take(e)
+        if f:
+            e["used_g"] = round(f["used_g"] * ratio, 1)
+            e["used_m"] = round(f["used_m"] * ratio, 2)
+            e["source"] = "fichier" if ratio >= 0.999 else f"fichier ({round(ratio * 100)} %)"
+        elif e["remain_start"] is not None and e["remain_end"] is not None and e["weight"] \
+                and e["remain_start"] >= e["remain_end"]:
+            e["used_g"] = round((e["remain_start"] - e["remain_end"]) * e["weight"] / 100, 1)
+            e["source"] = "ams"
+    # Filaments du fichier sans bobine reconnue (support externe non signalé, bobine retirée…)
+    for f in remaining:
+        entries.append({"slot": None, "type": f["type"], "brand": None, "color": f["color"], "uuid": None,
+                        "weight": None, "remain_start": None, "remain_end": None,
+                        "used_g": round(f["used_g"] * ratio, 1), "used_m": round(f["used_m"] * ratio, 2),
+                        "source": "fichier" if ratio >= 0.999 else f"fichier ({round(ratio * 100)} %)"})
+    return entries
+
+
+def format_filaments(entries: list[dict]) -> str | None:
+    parts = []
+    for e in entries:
+        what = " ".join(x for x in (e.get("brand") or e.get("type"), f"[{e['slot']}]" if e.get("slot") else None) if x)
+        grams = f"{e['used_g']:.1f} g".replace(".", ",") if e.get("used_g") is not None else "quantité à saisir"
+        approx = "≈ " if e.get("source") == "ams" else ""
+        parts.append(f"{what} : {approx}{grams}")
+    return "Filament : " + " · ".join(parts) if parts else None
+
+
 # ─── Supabase ─────────────────────────────────────────────────────────────────
 
 class Supabase:
     print_jobs_table = True
+    filaments_column = True
     # Colonnes de printer_status ajoutées par une migration : ignorées tant qu'elle n'est pas appliquée
     OPTIONAL_COLUMNS = {
         "job_name": "20261104120000_print_jobs.sql (nom de la pièce non publié d'ici là)",
         "light": "20261105130000_printer_commands.sql (état de l'éclairage non publié d'ici là)",
+        "ams": "20261106120000_filament_usage.sql (bobines non publiées d'ici là)",
     }
 
     def __init__(self, url: str, key: str):
@@ -295,7 +625,14 @@ class Supabase:
         """Ajoute une impression à l'archive print_jobs (ignoré si la table n'existe pas encore)."""
         if not self.print_jobs_table:
             return
+        if not self.filaments_column:
+            row = {k: v for k, v in row.items() if k != "filaments"}
         r = self.session.post(f"{self.url}/rest/v1/print_jobs", json=row, timeout=15)
+        if r.status_code == 400 and self.filaments_column and "'filaments'" in r.text:
+            self.filaments_column = False
+            log("ℹ️  Colonne print_jobs.filaments absente : appliquer la migration "
+                "supabase/migrations/20261106120000_filament_usage.sql (bobines utilisées non archivées d'ici là)")
+            return self.archive_print(row)
         if r.status_code == 404 or (r.status_code == 400 and "print_jobs" in r.text):
             self.print_jobs_table = False
             log("ℹ️  Table print_jobs absente : appliquer la migration supabase/migrations/20261104120000_print_jobs.sql")
@@ -426,6 +763,8 @@ def format_event(event: dict, reservation: dict | None = None) -> dict:
                   f"Durée : {minutes // 60} h {minutes % 60:02d} min"]
     else:
         lines.append(f"Fin : {fmt(event['ended'])}")
+    if format_filaments(event.get("filaments") or []):
+        lines.append(format_filaments(event["filaments"]))
     if reservation:
         classe = f" ({reservation['reservedClass']})" if reservation.get("reservedClass") else ""
         lines += [f"Réservation : {reservation.get('reservedBy', '')}{classe}",
@@ -472,7 +811,22 @@ def archive_row(event: dict, reservation: dict | None) -> dict:
         "reservation_id": reservation.get("id") if reservation else None,
         "reserved_by": reservation.get("reservedBy") if reservation else None,
         **({"notes": f"Impression arrêtée depuis FabStock par {event['stopped_by']}."} if event.get("stopped_by") else {}),
+        **filament_columns(event.get("filaments")),
     }
+
+
+def filament_columns(entries: list[dict] | None) -> dict:
+    """Colonnes de print_jobs remplies d'après les bobines : détail, masse totale (si toute connue), matière."""
+    if not entries:
+        return {}
+    out = {"filaments": entries}
+    grams = [e.get("used_g") for e in entries]
+    if all(g is not None for g in grams):
+        out["filament_g"] = round(sum(grams), 1)
+    kinds = list(dict.fromkeys(e["type"] for e in entries if e.get("type")))
+    if kinds:
+        out["material"] = " + ".join(kinds)[:80]
+    return out
 
 
 class Notifier:
@@ -483,6 +837,27 @@ class Notifier:
         self.public = env.get("EMAILJS_PUBLIC_KEY", "").strip()
         self.private = env.get("EMAILJS_PRIVATE_KEY", "").strip()
         self.enabled = bool(self.service and self.template and self.public)
+        self.printers: dict[str, dict] = {}   # serial → imprimante (IP, code d'accès), pour lire le fichier imprimé
+
+    def filaments(self, event: dict) -> list[dict]:
+        """Bobines utilisées et grammes consommés (fichier de l'impression, sinon % des bobines RFID)."""
+        printer, file_usage = self.printers.get(event["serial"]), []
+        if printer and (event.get("gcode_file") or event.get("subtask")):
+            try:
+                file_usage, path = fetch_file_usage(printer["ip"], printer["code"],
+                                                    event.get("gcode_file", ""), event.get("subtask", ""))
+                if path:
+                    log(f"📄 [{event['name']}] fichier lu : {path} ({len(file_usage)} filament(s))")
+                else:
+                    log(f"ℹ️  [{event['name']}] fichier de l'impression introuvable sur l'imprimante "
+                        f"(gcode_file={event.get('gcode_file')!r}) : grammes estimés d'après les bobines RFID")
+            except (*ftplib.all_errors, RuntimeError) as e:
+                log(f"⚠️  [{event['name']}] lecture du fichier de l'impression impossible : {e}")
+        ratio = 1.0 if event["kind"] == "finished" else max(0, min(100, int(event.get("percent") or 0))) / 100
+        entries = filament_usage(event.get("job") or {}, file_usage, ratio)
+        if entries:
+            log(f"🧵 [{event['name']}] {format_filaments(entries)}")
+        return entries
 
     def send(self, to: dict, content: dict):
         body = {
@@ -504,6 +879,10 @@ class Notifier:
             return self.notify_auth(event)
         label = {"finished": "terminée", "failed": "échouée", "cancelled": "annulée"}[event["kind"]]
         log(f"🔔 [{event['name']}] impression {label}{' : ' + event['file'] if event['file'] else ''}")
+        try:
+            event["filaments"] = self.filaments(event)
+        except Exception as e:   # ne jamais perdre l'archive ni le mail à cause du calcul du filament
+            log(f"⚠️  [{event['name']}] calcul du filament impossible : {e}")
         try:
             reservation = find_reservation(event, self.supabase.select_data("machines"),
                                            self.supabase.select_data("reservations"))
@@ -752,6 +1131,8 @@ def run(printers: list[dict], supabase: Supabase, stop: threading.Event, notifie
         connect(p)
 
     commander = Commander(supabase, states, clients, printers)
+    if notifier:
+        notifier.printers = {p["serial"]: p for p in printers}   # mêmes objets : code d'accès à jour
     last_poll, last_codes, last_commands, last_states = 0.0, time.monotonic(), 0.0, {}
     try:
         while not stop.is_set():

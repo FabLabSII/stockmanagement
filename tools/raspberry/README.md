@@ -180,6 +180,25 @@ un (fonction `set_printer_access_code`), personne ne peut le relire depuis FabSt
 Nécessite la migration `supabase/migrations/20261104150000_printer_access_codes.sql` (après
 `20261104140000_team_emails_private.sql`). Sans elle, le pont fonctionne comme avant et le signale une fois.
 
+## Bobines et filament consommé
+
+Le tableau de bord affiche les bobines chargées dans chaque AMS (et sur le support externe) :
+emplacement, matière, couleur et **% restant** pour les bobines Bambu à puce RFID ; la bobine en cours
+d'utilisation est encadrée. Les bobines sans puce (Classic, autres marques) n'ont pas de niveau.
+
+À la fin de chaque impression, le pont archive les **bobines utilisées et les grammes consommés**
+(fiche de l'impression → « Bobines utilisées ») et préremplit « Filament utilisé (g) » et « Matière » :
+
+| Source | Quand | Précision |
+|---|---|---|
+| fichier | le `.3mf` est lu sur l'imprimante (FTPS local, port 990, même code d'accès) — Bambu Studio en LAN, microSD | estimation du trancheur, au prorata de l'avancement si échec ou arrêt |
+| ams | fichier introuvable (souvent Handy / Cloud), bobine RFID | baisse du % de la bobine × poids nominal (≈ 10 g) |
+| à saisir | fichier introuvable, bobine sans puce | rien de mesuré : saisie manuelle dans la fiche |
+
+La ligne « Filament : … » figure aussi dans le mail de fin. Le journal indique `📄 fichier lu : …` ou
+`fichier de l'impression introuvable (gcode_file=…)`, utile pour vérifier où chaque mode d'envoi range le fichier.
+Mise en place : exécuter `supabase/migrations/20261106120000_filament_usage.sql` dans le SQL Editor.
+
 ## Pilotage depuis FabStock : pause, reprise, arrêt, éclairage
 
 Les Admin voient des boutons sous chaque imprimante (tableau de bord et page Machines) :

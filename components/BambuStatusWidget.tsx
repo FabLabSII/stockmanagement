@@ -3,6 +3,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { Printer, RefreshCw, WifiOff, Box } from 'lucide-react';
 import { usePrinterStatuses, ACTIVE_PRINT_STATES, CommandOutcome, PrinterCommand } from '../services/printerStatus';
 import PrinterControls from './PrinterControls';
+import { AmsSpools } from './SpoolBadges';
 
 const STATE_CFG: Record<string, { label: string; dot: string; text: string; bg: string }> = {
   IDLE:    { label: 'Libre',          dot: 'bg-emerald-400',              text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-100' },
@@ -110,6 +111,7 @@ const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase, onComma
                       Buse {p.nozzle_temp.toFixed(0)}°C · Plateau {p.bed_temp.toFixed(0)}°C
                     </p>
                   )}
+                  {!!p.ams?.length && p.state !== 'OFFLINE' && <AmsSpools spools={p.ams} />}
                   {onCommand && !bridgeDown && <PrinterControls printer={p} onCommand={onCommand} />}
                 </div>
               </div>

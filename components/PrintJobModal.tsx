@@ -3,6 +3,7 @@ import { X, Box, Camera, Trash2, Loader2, Save, ImageOff, Clock, User, AlertTria
 import { PrintJob, Reservation, TeamMember, AppSettings } from '../types';
 import { sendNotification } from '../services/notificationService';
 import { PrintArchive, PRINT_RESULT_LABEL } from '../services/printerStatus';
+import { FilamentUsage } from './SpoolBadges';
 import { canDeletePrintJob, canEditPrintJob, canForwardPrintJob, forwardCandidates, forwardContent, sanitizeDetails, MAX_PRINT_PHOTOS } from '../services/printJobs';
 
 interface PrintJobModalProps {
@@ -192,6 +193,12 @@ const PrintJobModal: React.FC<PrintJobModalProps> = ({ job, archive, currentUser
               <input id="pj-grams" disabled={!canEdit} inputMode="decimal" className={inputCls} placeholder="Indiqué par Bambu Studio"
                 value={form.filament_g} onChange={e => setForm({ ...form, filament_g: e.target.value })} />
             </div>
+            {!!job.filaments?.length && (
+              <div className="space-y-1.5 sm:col-span-2 p-3 rounded-xl bg-slate-50 border border-slate-100">
+                <p className={labelCls}>Bobines utilisées (mesure automatique)</p>
+                <FilamentUsage entries={job.filaments} />
+              </div>
+            )}
             <div className="space-y-1 sm:col-span-2">
               <label className={labelCls} htmlFor="pj-notes">Remarques</label>
               <textarea id="pj-notes" disabled={!canEdit} rows={3} className={`${inputCls} resize-y`}
