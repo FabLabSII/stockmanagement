@@ -17,7 +17,7 @@ import LoginScreen from './components/LoginScreen';
 import AIAssistant, { ChatUIMessage, CHAT_WELCOME } from './components/AIAssistant';
 import LoanPanel from './components/LoanPanel';
 import ReservationPanel from './components/ReservationPanel';
-import { usePrinterStatuses, usePrintJobs, setPrinterAccessCode } from './services/printerStatus';
+import { usePrinterStatuses, usePrintJobs, setPrinterAccessCode, sendPrinterCommand, PrinterCommand } from './services/printerStatus';
 import { isSuperAdmin, canManageMember, protectSuperAdmin } from './services/superAdmin';
 import { configureNotifications } from './services/notificationService';
 import { createHistoryEntry, applyStockMovement, openUnit, applyCount, setOpenedLevel } from './services/stockUtils';
@@ -249,6 +249,11 @@ const App: React.FC = () => {
   };
 
   // Toute modification de l'équipe passe par ce garde-fou (superadmin protégé)
+  // Pilotage des imprimantes (pause, reprise, arrêt, éclairage) : Admin seulement
+  const onPrinterCommand = currentUser?.role === 'Admin'
+    ? (serial: string, command: PrinterCommand) => sendPrinterCommand(supabase, serial, command)
+    : undefined;
+
   const saveTeam = (next: TeamMember[]) => currentUser && setTeamMembers(protectSuperAdmin(teamMembers, next, currentUser));
   const handleAddMember = (m: Omit<TeamMember, 'id'>) => {
     if (isSuperAdmin(m) && teamMembers.some(isSuperAdmin)) return;
@@ -399,12 +404,12 @@ const App: React.FC = () => {
           )}
         </div>
         <div className="flex-1 overflow-y-auto custom-scrollbar pr-1 md:pr-2">
-            {currentView === 'dashboard' && <Dashboard items={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} onChangeView={setCurrentView} supabase={supabase ?? undefined} />}
+            {currentView === 'dashboard' && <Dashboard items={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} onChangeView={setCurrentView} supabase={supabase ?? undefined} onPrinterCommand={onPrinterCommand} />}
             {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} onOpenUnit={handleOpenUnit} onApplyCounts={handleApplyCounts} onSetOpenedLevel={handleSetOpenedLevel} currentUser={currentUser} />}
             {currentView === 'loans' && <LoanPanel loans={loans} items={items} members={teamMembers} currentUser={currentUser} onAddLoan={handleAddLoan} onReturnLoan={handleReturnLoan} />}
             {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} printerStatuses={livePrinterStatuses} printArchive={printArchive} items={items} settings={settings} />}
             {currentView === 'orders' && <OrderPanel items={items} />}
-            {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} onShowQR={setQrMachine} currentUser={currentUser} printerStatuses={livePrinterStatuses} onSetAccessCode={(serial, code) => setPrinterAccessCode(supabase, serial, code)} />}
+            {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} onShowQR={setQrMachine} currentUser={currentUser} printerStatuses={livePrinterStatuses} onSetAccessCode={(serial, code) => setPrinterAccessCode(supabase, serial, code)} onPrinterCommand={onPrinterCommand} />}
             {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}
             {currentView === 'team' && <TeamList members={teamMembers} onAddMember={handleAddMember} onUpdateMember={handleUpdateMember} onDeleteMember={handleDeleteMember} onEditMember={setEditingMember} currentUser={currentUser} settings={settings} supabase={supabase} />}
             {currentView === 'scanner' && <ScannerView items={items} machines={machines} onNavigate={setCurrentView} />}

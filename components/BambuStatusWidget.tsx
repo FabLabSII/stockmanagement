@@ -1,7 +1,8 @@
 import React from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { Printer, RefreshCw, WifiOff, Box } from 'lucide-react';
-import { usePrinterStatuses, ACTIVE_PRINT_STATES } from '../services/printerStatus';
+import { usePrinterStatuses, ACTIVE_PRINT_STATES, CommandOutcome, PrinterCommand } from '../services/printerStatus';
+import PrinterControls from './PrinterControls';
 
 const STATE_CFG: Record<string, { label: string; dot: string; text: string; bg: string }> = {
   IDLE:    { label: 'Libre',          dot: 'bg-emerald-400',              text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-100' },
@@ -20,10 +21,12 @@ const unknownCfg = (state: string) => ({ label: state, dot: 'bg-slate-400', text
 
 interface BambuStatusWidgetProps {
   supabase: SupabaseClient;
+  /** Pilotage (Admin seulement) : absent pour les autres rôles */
+  onCommand?: (serial: string, command: PrinterCommand) => Promise<CommandOutcome>;
 }
 
 // Statuts écrits en continu par le pont Raspberry du FabLab (tools/raspberry), reçus en Realtime
-const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase }) => {
+const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase, onCommand }) => {
   const { rows, live: printers, bridgeDown, lastUpdate, reload, refreshing } =
     usePrinterStatuses(supabase, true, 'bambu-printer-status');
 
@@ -107,6 +110,7 @@ const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase }) => {
                       Buse {p.nozzle_temp.toFixed(0)}°C · Plateau {p.bed_temp.toFixed(0)}°C
                     </p>
                   )}
+                  {onCommand && !bridgeDown && <PrinterControls printer={p} onCommand={onCommand} />}
                 </div>
               </div>
             );

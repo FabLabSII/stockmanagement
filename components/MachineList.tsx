@@ -4,6 +4,8 @@ import { Machine, MachineStatus, TeamMember, FabLabLocation, PrinterStatus } fro
 import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus, QrCode, BookOpen, KeyRound } from 'lucide-react';
 import MachineDetailModal from './MachineDetailModal';
 import AccessCodeModal from './AccessCodeModal';
+import PrinterControls from './PrinterControls';
+import type { CommandOutcome, PrinterCommand } from '../services/printerStatus';
 
 const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
   IDLE:    { label: 'Libre',         dot: 'bg-emerald-400',              text: 'text-emerald-600' },
@@ -45,6 +47,8 @@ interface MachineListProps {
   printerStatuses?: PrinterStatus[];
   /** Admin : enregistre le nouveau code d'accès d'une imprimante Bambu (message d'erreur ou null) */
   onSetAccessCode?: (serial: string, code: string) => Promise<string | null>;
+  /** Pilotage (Admin seulement) : pause, reprise, arrêt, éclairage */
+  onPrinterCommand?: (serial: string, command: PrinterCommand) => Promise<CommandOutcome>;
 }
 
 const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
@@ -66,7 +70,7 @@ const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
 };
 
 const MachineList: React.FC<MachineListProps> = ({
-  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, onShowQR, currentUser, printerStatuses = [], onSetAccessCode
+  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, onShowQR, currentUser, printerStatuses = [], onSetAccessCode, onPrinterCommand
 }) => {
   const [codePrinter, setCodePrinter] = useState<PrinterStatus | null>(null);
   const canSetCode = currentUser.role === 'Admin' && !!onSetAccessCode;
@@ -222,7 +226,8 @@ const MachineList: React.FC<MachineListProps> = ({
                 if (!ps) return null;
                 const cfg = LIVE_CFG[ps.state] ?? { label: ps.state, dot: 'bg-slate-400', text: 'text-slate-600' };
                 return (
-                  <div className="flex items-center gap-1.5 mb-2">
+                  <div className="mb-2">
+                  <div className="flex items-center gap-1.5">
                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot}`} />
                     <span className={`text-[10px] font-semibold ${cfg.text}`}>
                       {cfg.label}
@@ -239,6 +244,8 @@ const MachineList: React.FC<MachineListProps> = ({
                         <KeyRound className="w-3 h-3" />{ps.state === 'AUTH_ERROR' ? "Saisir le code d'accès" : ''}
                       </button>
                     )}
+                  </div>
+                  {onPrinterCommand && <PrinterControls printer={ps} onCommand={onPrinterCommand} size="xs" />}
                   </div>
                 );
               })()}

@@ -6,6 +6,7 @@ import {
   MachineStatus, StockMovementType,
 } from '../types';
 import BambuStatusWidget from './BambuStatusWidget';
+import type { CommandOutcome, PrinterCommand } from '../services/printerStatus';
 import {
   PieChart, Pie, Cell, ResponsiveContainer, Tooltip,
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend,
@@ -25,6 +26,7 @@ interface DashboardProps {
   maintenanceTickets: MaintenanceTicket[];
   onChangeView: (view: string) => void;
   supabase?: SupabaseClient;
+  onPrinterCommand?: (serial: string, command: PrinterCommand) => Promise<CommandOutcome>;
 }
 
 // Palette catégorielle de la charte LGB — ordre fixe, jamais recyclé.
@@ -45,7 +47,7 @@ const CAT_SHORT: Record<string, string> = {
 };
 
 const Dashboard: React.FC<DashboardProps> = ({
-  items, machines, loans, reservations, maintenanceTickets, onChangeView, supabase,
+  items, machines, loans, reservations, maintenanceTickets, onChangeView, supabase, onPrinterCommand,
 }) => {
   const [pieMode, setPieMode] = useState<'refs' | 'qty'>('refs');
   const today = new Date().toISOString().split('T')[0];
@@ -116,7 +118,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     <div className="space-y-6">
 
       {/* ── Statut live imprimantes Bambu ─────────────────────────────── */}
-      {supabase && <BambuStatusWidget supabase={supabase} />}
+      {supabase && <BambuStatusWidget supabase={supabase} onCommand={onPrinterCommand} />}
 
       {/* ── Ligne 1 : Inventaire articles ─────────────────────────────── */}
       <div>

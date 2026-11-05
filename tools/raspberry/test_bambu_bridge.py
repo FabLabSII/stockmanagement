@@ -227,3 +227,129 @@ class SenderName(unittest.TestCase):
         finally:
             b.requests.post = old
         self.assertEqual(sent[0]["template_params"]["from_name"], "FabStock SII Lycée Brassens")
+
+
+class FakeClient:
+    def __init__(self, connected=True): self.sent, self.connected = [], connected
+    def publish(self, topic, payload, qos=0): self.sent.append((topic, __import__("json").loads(payload)))
+    def is_connected(self): return self.connected
+
+
+class FakeSupabase:
+    def __init__(self, rows): self.rows, self.updates = rows, []
+    def pending_commands(self, now=None):
+        rows, self.rows = self.rows, []
+        return rows
+    def update_command(self, cid, status, error=None): self.updates.append((cid, status, error))
+
+
+def iso(ts): return datetime.fromtimestamp(ts, b.timezone.utc).isoformat()
+
+
+def commander(state_report, rows, connected=True):
+    p = printer()
+    if state_report:
+        p.merge(state_report, 1, wall=T0)
+    client, sb = FakeClient(connected), FakeSupabase(rows)
+    c = b.Commander(sb, {p.serial: p}, {p.serial: client}, [{"serial": p.serial, "name": p.name}])
+    return c, p, client, sb
+
+
+def cmd(cid, command, ago=5):
+    return {"id": cid, "serial": "A1SERIAL", "command": command, "requested_by": "Farid", "requested_at": iso(T0 - ago)}
+
+
+class Commands(unittest.TestCase):
+    def test_messages_mqtt(self):
+        self.assertEqual(b.build_command("pause", "s1"), {"print": {"sequence_id": "s1", "command": "pause", "param": ""}})
+        light = b.build_command("light_off", "s2")["system"]
+        self.assertEqual((light["command"], light["led_node"], light["led_mode"]), ("ledctrl", "chamber_light", "off"))
+
+    def test_pause_transmise_puis_confirmee(self):
+        c, p, client, sb = commander({"gcode_state": "RUNNING"}, [cmd(7, "pause")])
+        c.poll(2, wall=T0)
+        topic, msg = client.sent[0]
+        self.assertEqual(topic, "device/A1SERIAL/request")
+        self.assertEqual(msg["print"], {"sequence_id": "fabstock-7", "command": "pause", "param": ""})
+        self.assertEqual(client.sent[1][1]["pushing"]["command"], "pushall")
+        self.assertEqual(sb.updates, [(7, "sent", None)])
+        # Réponse de l'imprimante sur le topic report
+        self.assertTrue(p.record_ack({"print": {"command": "pause", "sequence_id": "fabstock-7", "result": "success"}}))
+        c.poll(3, wall=T0)
+        self.assertEqual(sb.updates[-1], (7, "done", None))
+
+    def test_refus_de_l_imprimante(self):
+        c, p, client, sb = commander({"gcode_state": "RUNNING"}, [cmd(8, "stop")])
+        c.poll(2, wall=T0)
+        self.assertEqual(p.stopped_by, "Farid")
+        p.record_ack({"print": {"command": "stop", "sequence_id": "fabstock-8", "result": "fail", "reason": "84033543"}})
+        c.poll(3, wall=T0)
+        cid, status, err = sb.updates[-1]
+        self.assertEqual((cid, status), (8, "failed"))
+        self.assertIn("84033543", err)
+        self.assertIsNone(p.stopped_by)
+
+    def test_sans_accuse_de_reception(self):
+        c, p, client, sb = commander({"gcode_state": "RUNNING"}, [cmd(9, "light_on")])
+        c.poll(2, wall=T0)
+        c.poll(2 + b.ACK_WAIT_S, wall=T0)
+        self.assertEqual(sb.updates, [(9, "sent", None)])   # reste « transmise »
+        self.assertEqual(c.waiting, {})
+
+    def test_refus_selon_l_etat(self):
+        c, p, client, sb = commander({"gcode_state": "IDLE"}, [cmd(1, "pause"), cmd(2, "resume"), cmd(3, "stop"), cmd(4, "light_on")])
+        c.poll(2, wall=T0)
+        self.assertEqual([u[1] for u in sb.updates], ["failed", "failed", "failed", "sent"])
+        self.assertEqual(len([m for _, m in client.sent if "system" in m]), 1)
+
+    def test_imprimante_hors_ligne_ou_non_connectee(self):
+        c, p, client, sb = commander(None, [cmd(1, "light_on")])
+        c.poll(10_000, wall=T0)
+        self.assertEqual(sb.updates[0][1:], ("failed", "Imprimante non connectée au pont FabLab"))
+        c, p, client, sb = commander({"gcode_state": "RUNNING"}, [cmd(2, "pause")], connected=False)
+        c.poll(2, wall=T0)
+        self.assertEqual(sb.updates[0][1], "failed")
+        self.assertEqual(client.sent, [])
+
+    def test_commande_perimee_jamais_executee(self):
+        c, p, client, sb = commander({"gcode_state": "RUNNING"}, [cmd(5, "stop", ago=b.COMMAND_TTL_S + 60)])
+        c.poll(2, wall=T0)
+        self.assertEqual(sb.updates[0][1], "expired")
+        self.assertEqual(client.sent, [])
+        self.assertIsNone(p.stopped_by)
+
+    def test_arret_fabstock_archive_comme_annulation(self):
+        c, p, client, sb = commander({"gcode_state": "RUNNING", "subtask_name": "roue"}, [cmd(6, "stop")])
+        c.poll(2, wall=T0)
+        p.merge({"gcode_state": "FAILED", "print_error": 0x0500C011}, 3, wall=T0 + 10)
+        [e] = p.pop_events()
+        self.assertEqual((e["kind"], e["stopped_by"]), ("cancelled", "Farid"))   # pas de mail d'échec
+        self.assertEqual(b.archive_row(e, None)["notes"], "Impression arrêtée depuis FabStock par Farid.")
+        self.assertIsNone(p.stopped_by)
+
+    def test_eclairage_publie(self):
+        p = printer()
+        p.merge({"gcode_state": "IDLE", "lights_report": [{"node": "chamber_light", "mode": "on"}]}, 1, wall=T0)
+        self.assertEqual(p.payload(2)["light"], "on")
+        q = printer(); q.merge({"gcode_state": "IDLE"}, 1, wall=T0)
+        self.assertIsNone(q.payload(2)["light"])      # imprimante sans éclairage signalé
+
+    def test_messages_etrangers_ignores(self):
+        p = printer()
+        self.assertFalse(p.record_ack({"print": {"command": "pause", "sequence_id": "0", "result": "success"}}))
+        self.assertFalse(p.record_ack({"print": {"command": "push_status", "gcode_state": "RUNNING"}}))
+
+
+class OptionalColumns(unittest.TestCase):
+    def test_colonne_light_absente(self):
+        class R:
+            def __init__(self, code, text=""): self.status_code, self.text = code, text
+            def raise_for_status(self): pass
+        sb = b.Supabase("http://x", "k")
+        sent, replies = [], [R(400, "Could not find the 'light' column of 'printer_status' in the schema cache"), R(201)]
+        sb.session.post = lambda url, json, timeout: (sent.append(json), replies.pop(0))[1]
+        sb.upsert([{"serial": "A", "job_name": "x", "light": "on"}])
+        self.assertIn("light", sent[0][0])
+        self.assertNotIn("light", sent[1][0])
+        self.assertIn("job_name", sent[1][0])
+        self.assertTrue(sb.job_name_column)

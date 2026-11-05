@@ -18,6 +18,9 @@ Configuration : variables d'environnement (fichier /etc/fabstock-bridge.env via 
     HEARTBEAT_S=60      ré-écriture minimale même sans changement
     CODE_POLL_S=60      relecture des codes d'accès saisis par les Admin dans FabStock (table
                         printer_access_codes) : un nouveau code y remplace celui de ce fichier
+    COMMAND_POLL_S=5    lecture des commandes envoyées par les Admin depuis FabStock (table
+                        printer_commands : pause, reprise, arrêt, éclairage)
+    COMMAND_TTL_S=120   une commande plus ancienne (pont indisponible entre-temps) expire sans être exécutée
     HTTPS_PROXY=...     si le réseau du lycée impose un proxy (lu par requests)
     EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, EMAILJS_PRIVATE_KEY
                         mail en fin / échec d'impression (vides : notifications désactivées)
@@ -68,6 +71,9 @@ if "--env" in sys.argv:
 MQTT_PORT = int(os.environ.get("BAMBU_MQTT_PORT", "8883"))
 POLL_S = int(os.environ.get("POLL_S", "30"))
 CODE_POLL_S = int(os.environ.get("CODE_POLL_S", "60"))   # relecture des codes d'accès saisis dans FabStock
+COMMAND_POLL_S = int(os.environ.get("COMMAND_POLL_S", "5"))  # commandes envoyées depuis FabStock
+COMMAND_TTL_S = int(os.environ.get("COMMAND_TTL_S", "120"))
+ACK_WAIT_S = 20   # délai d'attente de l'accusé de réception de l'imprimante
 STALE_S = int(os.environ.get("STALE_S", "90"))
 HEARTBEAT_S = int(os.environ.get("HEARTBEAT_S", "60"))
 SOURCE = "raspberry"
@@ -86,6 +92,7 @@ STATE_ALIASES = {"PAUSE": "PAUSED"}
 CANCELLED_ERROR = 0x0300400C  # print_error quand l'impression est annulée volontairement
 AUTH_REFUSED = (4, 5, 134, 135)  # CONNACK MQTT : identifiants refusés → code d'accès changé
 AUTH_ERROR_STATE = "AUTH_ERROR"
+CONTROL_COMMANDS = ("pause", "resume", "stop", "light_on", "light_off")
 
 
 def log(msg: str):
@@ -139,7 +146,31 @@ class PrinterState:
         self.job_started: float | None = None   # heure (epoch) où l'impression a été vue en cours
         self.events: list[dict] = []
         self.auth_error = False      # l'imprimante refuse le code d'accès
+        self.acks: dict[str, dict] = {}   # accusés de réception des commandes : {sequence_id: réponse}
+        self.stopped_by: str | None = None  # arrêt demandé depuis FabStock (par qui)
         self.lock = threading.Lock()
+
+    def record_ack(self, message: dict) -> bool:
+        """Réponse de l'imprimante à une commande FabStock ({"print"|"system": {sequence_id, result…}})."""
+        for part in ("print", "system"):
+            d = message.get(part)
+            if isinstance(d, dict) and d.get("command") in ("pause", "resume", "stop", "ledctrl") \
+                    and "result" in d and str(d.get("sequence_id", "")).startswith("fabstock-"):
+                with self.lock:
+                    self.acks[str(d["sequence_id"])] = d
+                return True
+        return False
+
+    def pop_ack(self, seq: str) -> dict | None:
+        with self.lock:
+            return self.acks.pop(seq, None)
+
+    def light(self) -> str | None:
+        """Éclairage de la chambre (« on » / « off »), None si l'imprimante n'en signale pas."""
+        for led in self.data.get("lights_report") or []:
+            if isinstance(led, dict) and led.get("node") == "chamber_light" and led.get("mode") in ("on", "off"):
+                return led["mode"]
+        return None
 
     def set_auth_error(self, refused: bool, wall: float | None = None) -> bool:
         """Code d'accès refusé / de nouveau accepté. Renvoie True si l'état change ;
@@ -167,11 +198,13 @@ class PrinterState:
             if before in ACTIVE_STATES and after in ("FINISH", "FAILED"):
                 self.events.append(self._event(after, wall))
                 self.job_started = None
+                self.stopped_by = None
 
     def _event(self, state: str, wall: float) -> dict:
         d = self.data
         error = int(d.get("print_error", 0) or 0)
-        kind = "finished" if state == "FINISH" else "cancelled" if error == CANCELLED_ERROR else "failed"
+        kind = "finished" if state == "FINISH" else \
+            "cancelled" if error == CANCELLED_ERROR or self.stopped_by else "failed"
         try:  # heure de début fournie par l'imprimante (epoch en secondes), sinon celle observée
             started = float(d.get("gcode_start_time") or 0) or self.job_started
         except (TypeError, ValueError):
@@ -180,6 +213,7 @@ class PrinterState:
             "kind": kind, "serial": self.serial, "name": self.name,
             "file": clean_job_name(d),
             "started": started, "ended": wall, "error": error,
+            **({"stopped_by": self.stopped_by} if self.stopped_by and state != "FINISH" else {}),
         }
 
     def pop_events(self) -> list[dict]:
@@ -192,7 +226,8 @@ class PrinterState:
         with self.lock:
             if self.auth_error:
                 return {"serial": self.serial, "name": self.name, "state": AUTH_ERROR_STATE, "percent": 0,
-                        "remaining_min": 0, "nozzle_temp": 0, "bed_temp": 0, "job_name": None, "source": SOURCE}
+                        "remaining_min": 0, "nozzle_temp": 0, "bed_temp": 0, "job_name": None, "light": None,
+                        "source": SOURCE}
             if self.last_msg == 0 and now - self.started < STALE_S:
                 return None
             online = self.last_msg > 0 and now - self.last_msg < STALE_S
@@ -208,6 +243,7 @@ class PrinterState:
                 "nozzle_temp": round(float(d.get("nozzle_temper", 0) or 0), 1) if online else 0,
                 "bed_temp": round(float(d.get("bed_temper", 0) or 0), 1) if online else 0,
                 "job_name": (clean_job_name(d) or None) if online else None,
+                "light": self.light() if online else None,
                 "source": SOURCE,
             }
 
@@ -218,6 +254,13 @@ class PrinterState:
 # ─── Supabase ─────────────────────────────────────────────────────────────────
 
 class Supabase:
+    print_jobs_table = True
+    # Colonnes de printer_status ajoutées par une migration : ignorées tant qu'elle n'est pas appliquée
+    OPTIONAL_COLUMNS = {
+        "job_name": "20261104120000_print_jobs.sql (nom de la pièce non publié d'ici là)",
+        "light": "20261105130000_printer_commands.sql (état de l'éclairage non publié d'ici là)",
+    }
+
     def __init__(self, url: str, key: str):
         self.url = url.rstrip("/")
         self.session = requests.Session()
@@ -227,21 +270,25 @@ class Supabase:
             "Content-Type": "application/json",
             "Prefer": "resolution=merge-duplicates,return=minimal",
         })
+        self.missing_columns: set[str] = set()
 
-    job_name_column = True   # passe à False si la migration print_jobs n'est pas encore appliquée
-    print_jobs_table = True
+    @property
+    def job_name_column(self) -> bool:
+        return "job_name" not in self.missing_columns
 
     def upsert(self, rows: list[dict]):
         stamp = datetime.now(timezone.utc).isoformat()
-        if not self.job_name_column:
-            rows = [{k: v for k, v in row.items() if k != "job_name"} for row in rows]
+        rows = [{k: v for k, v in row.items() if k not in self.missing_columns} for row in rows]
         r = self.session.post(f"{self.url}/rest/v1/printer_status?on_conflict=serial",
                               json=[{**row, "updated_at": stamp} for row in rows], timeout=15)
-        if r.status_code == 400 and self.job_name_column and "job_name" in r.text:
-            self.job_name_column = False
-            log("ℹ️  Colonne printer_status.job_name absente : appliquer la migration "
-                "supabase/migrations/20261104120000_print_jobs.sql (nom de la pièce non publié d'ici là)")
-            return self.upsert(rows)
+        if r.status_code == 400:
+            missing = next((c for c in self.OPTIONAL_COLUMNS
+                            if c not in self.missing_columns and f"'{c}'" in r.text), None)
+            if missing:
+                self.missing_columns.add(missing)
+                log(f"ℹ️  Colonne printer_status.{missing} absente : appliquer la migration "
+                    f"supabase/migrations/{self.OPTIONAL_COLUMNS[missing]}")
+                return self.upsert(rows)
         r.raise_for_status()
 
     def archive_print(self, row: dict):
@@ -279,6 +326,36 @@ class Supabase:
             log("✅ Table printer_access_codes disponible : codes saisis dans FabStock pris en compte")
             self.access_codes_table = True
         return {row["serial"]: row for row in r.json() if row.get("serial") and row.get("access_code")}
+
+    commands_table = True
+    commands_retry_at = 0.0
+
+    def pending_commands(self, now: float | None = None) -> list[dict]:
+        """Commandes envoyées par les Admin depuis FabStock, pas encore prises en charge (plus anciennes d'abord)."""
+        now = time.monotonic() if now is None else now
+        if not self.commands_table and now < self.commands_retry_at:
+            return []
+        r = self.session.get(f"{self.url}/rest/v1/printer_commands?status=eq.pending"
+                             "&select=id,serial,command,requested_by,requested_at&order=id", timeout=10)
+        if r.status_code == 404 or (r.status_code in (400, 401, 403) and "printer_commands" in r.text):
+            if self.commands_table:
+                log("ℹ️  Table printer_commands absente : appliquer la migration "
+                    "supabase/migrations/20261105130000_printer_commands.sql (pilotage depuis FabStock "
+                    "désactivé ; nouvelle vérification toutes les heures)")
+            self.commands_table = False
+            self.commands_retry_at = now + self.CODES_RETRY_S
+            return []
+        r.raise_for_status()
+        if not self.commands_table:
+            log("✅ Table printer_commands disponible : pilotage depuis FabStock activé")
+            self.commands_table = True
+        return [row for row in r.json() if row.get("command") in CONTROL_COMMANDS]
+
+    def update_command(self, command_id: int, status: str, error: str | None = None):
+        r = self.session.patch(f"{self.url}/rest/v1/printer_commands?id=eq.{int(command_id)}",
+                               json={"status": status, "error": error,
+                                     "done_at": datetime.now(timezone.utc).isoformat()}, timeout=10)
+        r.raise_for_status()
 
     def select_data(self, table: str) -> list[dict]:
         """Tables FabStock (team, machines, reservations…) : une colonne JSON `data` par ligne."""
@@ -394,6 +471,7 @@ def archive_row(event: dict, reservation: dict | None) -> dict:
         "error_code": f"0x{event['error']:08X}" if event.get("error") else None,
         "reservation_id": reservation.get("id") if reservation else None,
         "reserved_by": reservation.get("reservedBy") if reservation else None,
+        **({"notes": f"Impression arrêtée depuis FabStock par {event['stopped_by']}."} if event.get("stopped_by") else {}),
     }
 
 
@@ -511,9 +589,13 @@ def make_client(printer: dict, state: PrinterState) -> mqtt.Client:
 
     def on_message(c, userdata, msg):
         try:
-            report = json.loads(msg.payload.decode("utf-8")).get("print")
-        except (ValueError, UnicodeDecodeError, AttributeError):
+            message = json.loads(msg.payload.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
             return
+        if not isinstance(message, dict):
+            return
+        state.record_ack(message)
+        report = message.get("print")
         if isinstance(report, dict):
             state.merge(report, time.monotonic())
 
@@ -524,6 +606,110 @@ def make_client(printer: dict, state: PrinterState) -> mqtt.Client:
 def request_pushall(client: mqtt.Client, serial: str):
     client.publish(f"device/{serial}/request",
                    json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}), qos=0)
+
+
+# ─── Commandes envoyées depuis FabStock ────────────────────────────────────────
+
+COMMAND_LABELS = {"pause": "mise en pause", "resume": "reprise", "stop": "arrêt",
+                  "light_on": "éclairage allumé", "light_off": "éclairage éteint"}
+
+
+def build_command(command: str, seq: str) -> dict:
+    """Message MQTT Bambu (topic device/<série>/request) correspondant à une commande FabStock."""
+    if command in ("pause", "resume", "stop"):
+        return {"print": {"sequence_id": seq, "command": command, "param": ""}}
+    return {"system": {"sequence_id": seq, "command": "ledctrl", "led_node": "chamber_light",
+                       "led_mode": "on" if command == "light_on" else "off",
+                       "led_on_time": 500, "led_off_time": 500, "loop_times": 0, "interval_time": 0}}
+
+
+def refuse_reason(command: str, status: dict | None) -> str | None:
+    """Motif de refus selon l'état actuel de l'imprimante, None si la commande peut partir."""
+    state = (status or {}).get("state")
+    if state in (None, "OFFLINE"):
+        return "Imprimante non connectée au pont FabLab"
+    if state == AUTH_ERROR_STATE:
+        return "Code d'accès refusé par l'imprimante : saisir le nouveau code"
+    if command == "pause" and state != "RUNNING":
+        return "Aucune impression en cours à mettre en pause"
+    if command == "resume" and state != "PAUSED":
+        return "L'impression n'est pas en pause"
+    if command == "stop" and state not in ("RUNNING", "PAUSED", "PREPARE", "SLICING"):
+        return "Aucune impression en cours à arrêter"
+    return None
+
+
+def ack_error(ack: dict) -> str | None:
+    """Réponse de l'imprimante : None si acceptée, sinon le motif du refus."""
+    if str(ack.get("result", "")).lower() in ("success", "ok"):
+        return None
+    reason = ack.get("reason") or ack.get("err_code") or ack.get("result")
+    return f"Refusée par l'imprimante ({reason}) — mode développeur (LAN) activé ?"
+
+
+class Commander:
+    """Transmet les commandes FabStock aux imprimantes et en suit le résultat dans printer_commands."""
+
+    def __init__(self, supabase: Supabase, states: dict, clients: dict, printers: list[dict]):
+        self.supabase, self.states, self.clients = supabase, states, clients
+        self.names = {p["serial"]: p["name"] for p in printers}
+        self.waiting: dict[str, tuple[dict, float]] = {}   # sequence_id → (commande, échéance)
+
+    def _finish(self, row: dict, status: str, error: str | None = None):
+        name = self.names.get(row["serial"], row["serial"])
+        label = COMMAND_LABELS.get(row["command"], row["command"])
+        log(f"{'✅' if status in ('sent', 'done') else '❌'} [{name}] {label} "
+            f"({row.get('requested_by') or '?'}) : {status}{' — ' + error if error else ''}")
+        try:
+            self.supabase.update_command(row["id"], status, error)
+        except requests.RequestException as e:
+            log(f"⚠️  Résultat de la commande {row['id']} non enregistré : {e}")
+
+    def poll(self, now: float, wall: float | None = None):
+        wall = time.time() if wall is None else wall
+        # 1. Réponses des imprimantes aux commandes déjà transmises
+        for seq, (row, deadline) in list(self.waiting.items()):
+            state = self.states.get(row["serial"])
+            ack = state.pop_ack(seq) if state else None
+            if ack is not None:
+                del self.waiting[seq]
+                err = ack_error(ack)
+                if err and row["command"] == "stop":
+                    with state.lock:
+                        state.stopped_by = None   # arrêt refusé : un échec ultérieur reste un échec
+                self._finish(row, "failed" if err else "done", err)
+            elif now >= deadline:
+                del self.waiting[seq]   # pas de réponse : reste « sent » (transmise, sans confirmation)
+                log(f"ℹ️  [{self.names.get(row['serial'], row['serial'])}] commande {row['id']} transmise, "
+                    "sans accusé de réception")
+        # 2. Nouvelles commandes
+        try:
+            rows = self.supabase.pending_commands(now)
+        except requests.RequestException as e:
+            log(f"⚠️  Commandes FabStock illisibles : {e}")
+            return
+        for row in rows:
+            requested = parse_dt(row.get("requested_at") or "")
+            if not requested or wall - requested.timestamp() > COMMAND_TTL_S:
+                self._finish(row, "expired", "Non transmise à temps (pont FabLab indisponible) : renvoyer la commande")
+                continue
+            serial, client, state = row["serial"], self.clients.get(row["serial"]), self.states.get(row["serial"])
+            if not state or not client:
+                self._finish(row, "failed", "Imprimante inconnue du pont FabLab")
+                continue
+            reason = refuse_reason(row["command"], state.payload(now)) or \
+                (None if client.is_connected() else "Imprimante non connectée au pont FabLab")
+            if reason:
+                self._finish(row, "failed", reason)
+                continue
+            seq = f"fabstock-{row['id']}"
+            if row["command"] == "stop":
+                with state.lock:
+                    state.stopped_by = row.get("requested_by") or "un Admin"
+            client.publish(f"device/{serial}/request", json.dumps(build_command(row["command"], seq)), qos=1)
+            request_pushall(client, serial)   # nouvel état affiché sans attendre le rapport suivant
+            self.waiting[seq] = (row, now + ACK_WAIT_S)
+            self._finish(row, "sent")
 
 
 # ─── Boucle principale ────────────────────────────────────────────────────────
@@ -565,10 +751,14 @@ def run(printers: list[dict], supabase: Supabase, stop: threading.Event, notifie
     for p in printers:
         connect(p)
 
-    last_poll, last_codes, last_states = 0.0, time.monotonic(), {}
+    commander = Commander(supabase, states, clients, printers)
+    last_poll, last_codes, last_commands, last_states = 0.0, time.monotonic(), 0.0, {}
     try:
         while not stop.is_set():
             now = time.monotonic()
+            if now - last_commands >= COMMAND_POLL_S:
+                commander.poll(now)
+                last_commands = now
             if now - last_codes >= CODE_POLL_S:
                 for p in apply_access_codes(printers, fetch_codes()):
                     old = clients.pop(p["serial"])

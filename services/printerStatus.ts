@@ -106,6 +106,57 @@ export const setPrinterAccessCode = async (supabase: SupabaseClient | null | und
   return error.message;
 };
 
+// ─── Pilotage des imprimantes (Admin) ─────────────────────────────────────────
+// FabStock enregistre la commande (fonction send_printer_command) ; le pont Raspberry la lit
+// toutes les 5 s, la transmet à l'imprimante et note le résultat dans printer_commands.
+export type PrinterCommand = 'pause' | 'resume' | 'stop' | 'light_on' | 'light_off';
+
+export const COMMAND_LABEL: Record<PrinterCommand, string> = {
+  pause: 'Mise en pause', resume: 'Reprise', stop: 'Arrêt',
+  light_on: 'Éclairage allumé', light_off: 'Éclairage éteint',
+};
+
+export interface CommandOutcome { ok: boolean; text: string }
+
+/** Commandes possibles selon l'état affiché de l'imprimante */
+export const availableCommands = (p: PrinterStatus): PrinterCommand[] => {
+  if (p.state === 'OFFLINE' || p.state === 'AUTH_ERROR') return [];
+  const out: PrinterCommand[] = [];
+  if (p.state === 'RUNNING') out.push('pause');
+  if (p.state === 'PAUSED') out.push('resume');
+  if (['RUNNING', 'PAUSED', 'PREPARE', 'SLICING'].includes(p.state)) out.push('stop');
+  if (p.light === 'on') out.push('light_off');
+  if (p.light === 'off') out.push('light_on');
+  return out;
+};
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+export const sendPrinterCommand = async (
+  supabase: SupabaseClient | null | undefined, serial: string, command: PrinterCommand,
+  { timeoutMs = 30_000, intervalMs = 1_500 } = {},
+): Promise<CommandOutcome> => {
+  if (!supabase) return { ok: false, text: 'Supabase non configuré' };
+  const { data: id, error } = await supabase.rpc('send_printer_command', { p_serial: serial, p_command: command });
+  if (error) {
+    if (error.code === 'PGRST202') return { ok: false, text: 'Pilotage non activé : appliquer la migration 20261105130000_printer_commands.sql' };
+    return { ok: false, text: error.message };
+  }
+  const label = COMMAND_LABEL[command];
+  const deadline = Date.now() + timeoutMs;
+  let status = 'pending';
+  while (Date.now() < deadline) {
+    await sleep(intervalMs);
+    const { data } = await supabase.from('printer_commands').select('status, error').eq('id', id).maybeSingle();
+    if (!data) continue;
+    status = data.status;
+    if (status === 'done') return { ok: true, text: `${label} : confirmée par l'imprimante` };
+    if (status === 'failed' || status === 'expired') return { ok: false, text: `${label} : ${data.error ?? 'échec'}` };
+  }
+  if (status === 'sent') return { ok: true, text: `${label} : transmise à l'imprimante (sans confirmation de sa part)` };
+  return { ok: false, text: `${label} : le pont FabLab n'a pas pris la commande en charge (hors ligne ?). Elle sera annulée dans 2 minutes si le pont ne répond pas.` };
+};
+
 // États pendant lesquels le nom de la pièce désigne une impression en cours
 export const ACTIVE_PRINT_STATES = ['RUNNING', 'PAUSED', 'PREPARE', 'SLICING', 'INIT'];
 

@@ -180,6 +180,25 @@ un (fonction `set_printer_access_code`), personne ne peut le relire depuis FabSt
 Nécessite la migration `supabase/migrations/20261104150000_printer_access_codes.sql` (après
 `20261104140000_team_emails_private.sql`). Sans elle, le pont fonctionne comme avant et le signale une fois.
 
+## Pilotage depuis FabStock : pause, reprise, arrêt, éclairage
+
+Les Admin voient des boutons sous chaque imprimante (tableau de bord et page Machines) :
+**Pause** (impression en cours), **Reprendre** (en pause), **Arrêter** (avec confirmation) et
+**Allumer / Éteindre** l'éclairage de la chambre (si l'imprimante en signale un).
+
+- La commande est enregistrée dans Supabase (`printer_commands`, avec l'auteur et l'heure) ; le pont la lit
+  toutes les 5 s et la transmet en MQTT. Le résultat s'affiche sous les boutons : confirmée, refusée (motif),
+  ou transmise sans accusé de réception.
+- Une commande que le pont n'a pas prise en charge sous 2 minutes (pont hors ligne) **expire** : elle ne sera
+  jamais exécutée plus tard par surprise.
+- Une impression arrêtée depuis FabStock est archivée comme **annulée** (pas de mail d'échec), avec la
+  remarque « Impression arrêtée depuis FabStock par … ».
+- **Mode développeur** : les firmwares Bambu récents peuvent refuser les commandes d'un programme extérieur
+  (message « Refusée par l'imprimante … mode développeur (LAN) activé ? »). Il s'active sur l'écran de
+  l'imprimante, dans les paramètres réseau, à côté du mode LAN (intitulé selon le modèle et le firmware).
+  Si le code d'accès change à cette occasion, le saisir dans FabStock (Machines).
+- Mise en place : exécuter `supabase/migrations/20261105130000_printer_commands.sql` dans le SQL Editor.
+
 ## Pont hors ligne : alerte par mail (surveillance du pont FabLab)
 
 Si le Pi est éteint, débranché ou privé d'Internet, il ne peut prévenir personne : c'est donc

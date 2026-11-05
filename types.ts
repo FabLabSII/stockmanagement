@@ -161,6 +161,8 @@ export interface PrinterStatus {
   bed_temp: number;
   // Nom de la pièce en cours (ou de la dernière imprimée), envoyé par le pont Raspberry
   job_name?: string | null;
+  // Éclairage de la chambre (null : l'imprimante n'en signale pas)
+  light?: 'on' | 'off' | null;
   updated_at: string;
 }
 
