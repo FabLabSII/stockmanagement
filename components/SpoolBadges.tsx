@@ -17,7 +17,7 @@ export const AmsSpools: React.FC<{ spools: AmsSpool[] }> = ({ spools }) => (
   <div className="mt-2 flex flex-wrap gap-1" aria-label="Bobines chargées">
     {spools.map(s => (
       <span key={s.slot}
-        title={`${s.slot} · ${spoolName(s)}${s.remain != null ? ` · ${s.remain} % restant` : ' · niveau inconnu (bobine sans puce RFID)'}${s.active ? ' · en cours d\'utilisation' : ''}`}
+        title={`${s.slot} · ${spoolName(s)}${s.remain != null ? ` · ${s.remain} % restant` : ' · niveau inconnu (support externe, bobine sans puce RFID ou option AMS « Mise à jour de la capacité restante » désactivée)'}${s.active ? ' · en cours d\'utilisation' : ''}`}
         className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] bg-white/70 ${s.active ? 'border-slate-500 font-semibold text-slate-700' : 'border-slate-200 text-slate-500'}`}>
         <SpoolDot color={s.color} className="w-2.5 h-2.5" />
         <span className="font-mono">{s.slot}</span>

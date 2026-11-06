@@ -184,7 +184,10 @@ Nécessite la migration `supabase/migrations/20261104150000_printer_access_codes
 
 Le tableau de bord affiche les bobines chargées dans chaque AMS (et sur le support externe) :
 emplacement, matière, couleur et **% restant** pour les bobines Bambu à puce RFID ; la bobine en cours
-d'utilisation est encadrée. Les bobines sans puce (Classic, autres marques) n'ont pas de niveau.
+d'utilisation est encadrée. Les bobines sans puce (Classic, autres marques) et le support externe n'ont
+pas de niveau (« niveau inconnu » : les imprimantes envoient 0 %). Pour les bobines RFID, activer l'option AMS
+**« Mise à jour de la capacité restante »** (écran de l'imprimante ou Bambu Studio → Appareil → réglages AMS).
+Le journal du pont liste les bobines chargées (`🧵 bobines : …`) à chaque changement.
 
 À la fin de chaque impression, le pont archive les **bobines utilisées et les grammes consommés**
 (fiche de l'impression → « Bobines utilisées ») et préremplit « Filament utilisé (g) » et « Matière » :

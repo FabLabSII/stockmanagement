@@ -342,7 +342,9 @@ def _spool(tray: dict, slot: str, active: bool) -> dict | None:
     return {
         "slot": slot, "type": kind, "brand": (tray.get("tray_sub_brands") or "").strip() or None,
         "color": color if re.fullmatch(r"[0-9A-F]{6}", color) else None,
-        "remain": remain if 0 <= remain <= 100 else None,
+        # 0 = niveau inconnu : support externe, bobine sans puce RFID, ou option AMS « Mise à jour de la
+        # capacité restante » désactivée. Les imprimantes envoient alors 0 (ou -1) : jamais une vraie mesure.
+        "remain": remain if 0 < remain <= 100 else None,
         "uuid": uuid if uuid and uuid != NO_UUID else None,   # bobine Bambu à puce RFID
         "weight": weight, "active": active,
     }
@@ -1160,7 +1162,7 @@ def run(printers: list[dict], supabase: Supabase, stop: threading.Event, notifie
     commander = Commander(supabase, states, clients, printers)
     if notifier:
         notifier.printers = {p["serial"]: p for p in printers}   # mêmes objets : code d'accès à jour
-    last_poll, last_codes, last_commands, last_states = 0.0, time.monotonic(), 0.0, {}
+    last_poll, last_codes, last_commands, last_states, last_spools = 0.0, time.monotonic(), 0.0, {}, {}
     try:
         while not stop.is_set():
             now = time.monotonic()
@@ -1193,6 +1195,13 @@ def run(printers: list[dict], supabase: Supabase, stop: threading.Event, notifie
                 if p["state"] != last_states.get(s.serial):
                     log(f"🖨️  [{s.name}] {last_states.get(s.serial, '—')} → {p['state']}")
                     last_states[s.serial] = p["state"]
+                # Bobines chargées : une ligne quand elles changent (pas à chaque variation du %)
+                spools = tuple((a["slot"], a["type"], a["uuid"]) for a in p.get("ams") or [])
+                if spools and spools != last_spools.get(s.serial):
+                    last_spools[s.serial] = spools
+                    log(f"🧵 [{s.name}] bobines : " + " · ".join(
+                        f"{a['slot']} {a['brand'] or a['type']}{' RFID' if a['uuid'] else ''} "
+                        f"{str(a['remain']) + ' %' if a['remain'] is not None else 'niveau inconnu'}" for a in p["ams"]))
                 if s.should_push(p, now):
                     due.append((s, p))
             if due:

@@ -418,7 +418,7 @@ class Spools(unittest.TestCase):
     def test_support_externe(self):
         d = {"ams": {"tray_now": "254"}, "vt_tray": {"id": "254", "tray_type": "TPU", "tray_color": "000000FF", "remain": 0}}
         [s] = b.ams_spools(d)
-        self.assertEqual((s["slot"], s["type"], s["active"], s["remain"]), ("Ext", "TPU", True, 0))
+        self.assertEqual((s["slot"], s["type"], s["active"], s["remain"]), ("Ext", "TPU", True, None))   # jamais mesuré
 
 
 class FileUsage(unittest.TestCase):
@@ -566,3 +566,17 @@ class TwoX1C(unittest.TestCase):
         e2 = {**EVENT, "serial": "S2", "name": "Bambu X1C 2"}
         self.assertIsNone(b.find_reservation(e1, self.M, res))
         self.assertEqual(b.find_reservation(e2, self.M, res)["id"], "r2")
+
+
+class UnknownLevel(unittest.TestCase):
+    """Les imprimantes envoient 0 % quand le niveau est inconnu : ce n'est pas une bobine vide."""
+
+    def test_zero_pour_cent_inconnu(self):
+        p = printer()
+        p.merge({"gcode_state": "IDLE", **ams_report(remain0=0, remain1=0)}, 1, wall=T0)
+        self.assertEqual([s["remain"] for s in p.payload(2)["ams"]], [None, None])
+
+    def test_pas_de_zero_gramme_estime(self):
+        e = run_job(ams_report(remain0=0), ams_report(remain0=0))
+        [f] = b.filament_usage(e["job"], [], 1.0)
+        self.assertEqual((f["used_g"], f["source"]), (None, None))      # à saisir, et non « ≈ 0 g »
