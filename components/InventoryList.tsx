@@ -1,12 +1,14 @@
 
 import React, { useState, useMemo } from 'react';
 import { InventoryItem, Category, StockStatus, TeamMember } from '../types';
-import { Search, Filter, Plus, Minus, AlertTriangle, CheckCircle, PackageX, History, Trash2, Lock, Pencil, Download, QrCode, Printer, PackageOpen, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
+import { Search, Filter, Plus, Minus, AlertTriangle, CheckCircle, PackageX, History, Trash2, Lock, Pencil, Download, QrCode, Printer, PackageOpen, ArrowUpDown, ArrowUp, ArrowDown, Scale } from 'lucide-react';
 import { printTable } from '../services/printService';
 import { getOpenedCount, needsOrder, needsRecount, daysUntilStockout, consumedInWindow, isDormant, lastMovementDate, daysSince, CONSUMPTION_WINDOW_DAYS, equivalentUnits, LOW_LEVEL_PCT,
   expiryStatus, daysUntilExpiry, openedSinceDays, openedTooLong, hasConservationAlert,
   getStockStatus, matchesStatusFilter, sortItems, StatusFilter, SortKey } from '../services/stockUtils';
 import OrderPanel from './OrderPanel';
+import WeighSpoolsModal from './WeighSpoolsModal';
+import { isFilamentItem } from '../services/filamentStock';
 import StockCountPanel from './StockCountPanel';
 import ProjectConsumptionPanel from './ProjectConsumptionPanel';
 
@@ -20,17 +22,22 @@ interface InventoryListProps {
   onOpenUnit?: (id: string) => void;
   onApplyCounts?: (counts: Record<string, number>) => void;
   onSetOpenedLevel?: (id: string, pct: number) => void;
+  /** Étalonnage par pesée des bobines entamées (filament) : article mis à jour */
+  onCalibrateItem?: (updated: InventoryItem) => void;
+  /** Journal du stock (affiché dans un onglet dédié, seulement s'il est fourni) */
+  journal?: React.ReactNode;
   currentUser: TeamMember;
 }
 
-const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, onDeleteItem, onViewHistory, onEditItem, onShowQR, onOpenUnit, onApplyCounts, onSetOpenedLevel, currentUser }) => {
+const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, onDeleteItem, onViewHistory, onEditItem, onShowQR, onOpenUnit, onApplyCounts, onSetOpenedLevel, onCalibrateItem, journal, currentUser }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All');
   const [pendingUpdate, setPendingUpdate] = useState<{ itemId: string; delta: number; opened: boolean } | null>(null);
   const [pendingProject, setPendingProject] = useState('');
+  const [weighItem, setWeighItem] = useState<InventoryItem | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' } | null>(null);
-  const [stateTab, setStateTab] = useState<'sealed' | 'opened' | 'order' | 'count' | 'projects'>('sealed');
+  const [stateTab, setStateTab] = useState<'sealed' | 'opened' | 'order' | 'count' | 'projects' | 'journal'>('sealed');
 
   const filteredItems = useMemo(() => {
     const filtered = items.filter(item => {
@@ -244,6 +251,7 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
             ? [{ key: 'count', label: 'Comptage', count: filteredItems.filter(i => needsRecount(i)).length, active: 'border-blue-500 text-blue-600', badge: 'bg-blue-100 text-blue-700' }] as const
             : []),
           { key: 'projects', label: 'Par projet', count: null, active: 'border-violet-500 text-violet-600', badge: '' },
+          ...(journal ? [{ key: 'journal', label: 'Journal', count: null, active: 'border-slate-700 text-slate-800', badge: '' }] as const : []),
         ] as const).map(tab => (
           <button
             key={tab.key}
@@ -256,7 +264,9 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
         ))}
       </div>
 
-      {stateTab === 'projects' ? (
+      {stateTab === 'journal' && journal ? (
+        journal
+      ) : stateTab === 'projects' ? (
         <div className="flex-1 min-h-0">
           <ProjectConsumptionPanel items={filteredItems} />
         </div>
@@ -393,6 +403,9 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                               ) : (
                                 <span className="text-[10px] text-slate-500">{item.openedLevel !== undefined ? `${item.openedLevel} %` : '? %'}</span>
                               )}
+                              {item.openedRemainingG != null && isFilamentItem(item) && (
+                                <span className="text-[10px] text-slate-500 tabular-nums" title="Grammes de filament restants (pesée ou déductions)">· {Math.round(item.openedRemainingG)} g</span>
+                              )}
                             </div>
                           ) : count !== item.quantity && (
                             <div className="text-[10px] mt-0.5 leading-tight whitespace-nowrap text-slate-400">sur {item.quantity}</div>
@@ -424,6 +437,16 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
                     </td>
                     <td className="px-6 py-4 text-right">
                        <div className="flex items-center justify-end gap-2">
+                         {opened && canManage && onCalibrateItem && isFilamentItem(item) && (
+                           <button
+                             onClick={(e) => { e.stopPropagation(); setWeighItem(item); }}
+                             className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                             title="Peser les bobines entamées (étalonnage du niveau)"
+                             aria-label={`Peser les bobines entamées de ${item.name}`}
+                           >
+                             <Scale className="w-4 h-4" />
+                           </button>
+                         )}
                          {!opened && canManage && sealedCount > 0 && (
                            <button
                              onClick={(e) => { e.stopPropagation(); onOpenUnit?.(item.id); }}
@@ -540,6 +563,10 @@ const InventoryList: React.FC<InventoryListProps> = ({ items, onUpdateQuantity, 
             </div>
           </div>
         </div>
+      )}
+      {weighItem && onCalibrateItem && (
+        <WeighSpoolsModal item={weighItem} user={currentUser.name}
+          onSave={updated => { onCalibrateItem(updated); setWeighItem(null); }} onClose={() => setWeighItem(null)} />
       )}
     </div>
   );

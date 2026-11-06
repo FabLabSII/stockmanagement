@@ -245,8 +245,20 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ isOpen, item, onClose, on
                       onChange={(e) => setFormData({...formData, spoolNetWeightG: e.target.value === '' ? undefined : Math.max(1, parseInt(e.target.value) || DEFAULT_SPOOL_G)})}
                     />
                   </div>
-                  <div className="md:col-span-2 text-xs text-slate-500 space-y-1">
-                    <p>Sert à déduire le filament consommé par les impressions (fiche de l'impression → « Déduire du stock »).</p>
+                  <div className="space-y-1">
+                    <label htmlFor="spool-tare" className="text-sm font-medium text-slate-700">Poids d'une bobine vide (g)</label>
+                    <input
+                      id="spool-tare"
+                      type="number"
+                      min="0"
+                      placeholder="pour la pesée"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                      value={formData.spoolTareG ?? ''}
+                      onChange={(e) => setFormData({...formData, spoolTareG: e.target.value === '' ? undefined : Math.max(0, parseInt(e.target.value) || 0)})}
+                    />
+                  </div>
+                  <div className="text-xs text-slate-500 space-y-1">
+                    <p>Sert à déduire le filament des impressions et à étalonner les bobines entamées par pesée (Inventaire → onglet des entamés → balance).</p>
                     {!!formData.rfidSpools?.length && (
                       <p className="flex flex-wrap items-center gap-2">
                         {formData.rfidSpools.length} bobine{formData.rfidSpools.length > 1 ? 's' : ''} RFID Bambu reconnue{formData.rfidSpools.length > 1 ? 's' : ''} comme cet article.

@@ -4,6 +4,8 @@ import {
   colorName, consumeFilament, deductionCandidates, describeStock, isFilamentItem, itemSwatch, needsDeduction,
   planDeduction, planRevert, rankItems, restoreFilament, shortStock, spoolName, suggestItem, usedFilaments,
 } from './filamentStock';
+import { applyStockMovement, openUnit, setOpenedLevel } from './stockUtils';
+import { calibrateByWeight, openedGrams } from './filamentStock';
 
 const NOW = new Date('2026-11-06T10:00:00Z');
 const item = (over: Partial<InventoryItem> = {}): InventoryItem => ({
@@ -67,7 +69,8 @@ describe('Consommation du filament', () => {
     expect(r.item.openedAt).toBe(NOW.toISOString());
     const h = r.item.history.at(-1)!;
     expect([h.type, h.quantityChange, h.remainingQuantity]).toEqual([StockMovementType.REMOVAL, 0, 3]);
-    expect(h.note).toBe('Impression « roue » : 125 g · bobine entamée à 88 %');
+    expect(h.note).toBe('Impression « roue » : 125 g · bobine entamée à 88 % (875 g)');
+    expect(r.item.openedRemainingG).toBe(875);
   });
 
   it('termine une bobine et entame la suivante', () => {
@@ -163,7 +166,7 @@ describe('Déduction d\'une impression', () => {
 
   it('annulation après une autre modification de l\'article : filament remis', () => {
     const plan = planDeduction(job(), [{ use: use(), itemId: 'pla-rouge', grams: 100 }], [item()], 'F', NOW);
-    const touched = { ...plan.items[0], openedLevel: 70 };       // niveau corrigé à la main entre-temps
+    const touched = setOpenedLevel(plan.items[0], 70);            // niveau corrigé à la main entre-temps
     const [back] = planRevert(plan.deduction, [touched], 'F', 'roue', NOW);
     expect([back.quantity, back.openedQuantity, back.openedLevel]).toEqual([3, 1, 80]);
   });
@@ -234,5 +237,52 @@ describe('Bobines utilisées (données réelles du 06/11)', () => {
   it('nom avec la couleur', () => {
     expect(spoolName(real[0])).toBe('PLA bleu');
     expect(spoolName(use())).toBe('PLA Basic rouge');
+  });
+});
+
+describe('Étalonnage par pesée', () => {
+  const opened = item({ openedQuantity: 1, openedLevel: 60, isOpened: true });
+
+  it('poids pesé − bobine vide = grammes exacts et %', () => {
+    const r = calibrateByWeight(opened, [412], 250, 'Farid', NOW);
+    expect([r.item.openedRemainingG, r.item.openedLevel, r.item.spoolTareG, r.item.quantity]).toEqual([162, 16, 250, 3]);
+    expect(describeStock(r.item)).toBe('3 bobines dont 1 entamée à 16 % (162 g)');
+    const h = r.item.history.at(-1)!;
+    expect([h.type, h.quantityChange]).toEqual([StockMovementType.ADJUSTMENT, 0]);
+    expect(h.note).toBe('Étalonnage par pesée (bobine vide 250 g) : 162 g restant · 16 %');
+  });
+
+  it('les déductions suivantes partent des grammes exacts', () => {
+    const w = calibrateByWeight(opened, [412], 250, 'F', NOW).item;
+    const r = consumeFilament(w, 11.8, 'F', 'x', { rfidRemain: 90, now: NOW });   // le % RFID ne remplace pas une pesée
+    expect([r.item.openedRemainingG, r.item.openedLevel]).toEqual([150.2, 15]);
+  });
+
+  it('plusieurs bobines entamées, dont une vide', () => {
+    const two = item({ openedQuantity: 2, openedLevel: 50, isOpened: true });
+    const r = calibrateByWeight(two, [850, 252], 250, 'F', NOW);
+    expect([r.emptied, r.item.quantity, r.item.openedQuantity, r.item.openedRemainingG, r.item.openedLevel]).toEqual([1, 2, 1, 600, 60]);
+    expect(r.item.history.at(-1)!.quantityChange).toBe(-1);
+  });
+
+  it('pesée au-delà d\'une bobine pleine : plafonnée', () => {
+    expect(calibrateByWeight(opened, [1400], 250, 'F', NOW).item.openedRemainingG).toBe(1000);
+  });
+
+  it('niveau changé à la main ou bobine entamée en plus : cohérent', () => {
+    const w = calibrateByWeight(opened, [412], 250, 'F', NOW).item;
+    expect(setOpenedLevel(w, 50).openedRemainingG).toBeUndefined();
+    expect(openedGrams(setOpenedLevel(w, 50))).toBe(500);
+    const o = openUnit(w, NOW);
+    expect([o.openedQuantity, o.openedRemainingG, o.openedLevel]).toEqual([2, 1162, 58]);
+    expect(applyStockMovement(w, -1, 'F', undefined, true, NOW).openedRemainingG).toBeUndefined();
+  });
+
+  it('annulation exacte après une pesée', () => {
+    const w = calibrateByWeight(opened, [412], 250, 'F', NOW).item;
+    const plan = planDeduction(job(), [{ use: use(), itemId: w.id, grams: 12.5 }], [w], 'F', NOW);
+    expect(plan.items[0].openedRemainingG).toBe(149.5);
+    const [back] = planRevert(plan.deduction, plan.items, 'F', 'roue', NOW);
+    expect([back.openedRemainingG, back.openedLevel]).toEqual([162, 16]);
   });
 });

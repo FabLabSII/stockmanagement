@@ -33,6 +33,8 @@ export const applyStockMovement = (
   // Plus aucune unité entamée : le niveau n'a plus de sens. Ajout d'une unité entamée à partir de zéro : pleine.
   if (newOpened === 0) { delete result.openedLevel; delete result.openedAt; }
   else if (opened && delta > 0 && prevOpened === 0) { result.openedLevel = 100; result.openedAt = now.toISOString(); }
+  // Grammes exacts (pesée) : plus valables si le nombre de bobines entamées change à la main
+  if (newOpened !== prevOpened) delete result.openedRemainingG;
   return result;
 };
 
@@ -43,12 +45,19 @@ export const openUnit = (item: InventoryItem, now = new Date()): InventoryItem =
   // Première unité entamée : on part d'un niveau plein
   const level = opened === 0 ? 100 : item.openedLevel;
   const openedAt = opened === 0 ? now.toISOString() : item.openedAt;
-  return {
+  const result: InventoryItem = {
     ...item, isOpened: true, openedQuantity: opened + 1,
     ...(level !== undefined ? { openedLevel: level } : {}),
     ...(openedAt ? { openedAt } : {}),
     lastUpdated: today(now),
   };
+  // Grammes exacts connus : on ajoute une bobine pleine (poids net de l'article, 1000 g par défaut)
+  if (item.openedRemainingG != null && opened > 0) {
+    const net = item.spoolNetWeightG && item.spoolNetWeightG > 0 ? item.spoolNetWeightG : 1000;
+    result.openedRemainingG = Math.round((item.openedRemainingG + net) * 10) / 10;
+    result.openedLevel = Math.min(100, Math.round(result.openedRemainingG / ((opened + 1) * net) * 100));
+  } else delete result.openedRemainingG;
+  return result;
 };
 
 // --- Approvisionnement ---
@@ -87,6 +96,7 @@ export const applyCount = (item: InventoryItem, counted: number, user: string, n
     : {};
   const result = { ...counted_, quantity: qty, ...openedFields, lastUpdated: today(now), history: [...item.history, entry] };
   if (openedFields.openedQuantity === 0) { delete result.openedLevel; delete result.openedAt; }
+  if (openedFields.openedQuantity !== undefined && openedFields.openedQuantity !== getOpenedCount(item)) delete result.openedRemainingG;
   return result;
 };
 
@@ -122,8 +132,12 @@ export const isDormant = (item: InventoryItem, now = new Date()) => {
 
 // --- Niveau des entamés ---
 
-export const setOpenedLevel = (item: InventoryItem, pct: number): InventoryItem =>
-  ({ ...item, openedLevel: Math.min(100, Math.max(0, Math.round(pct))) });
+// Niveau choisi à la main : les grammes exacts d'une pesée précédente ne sont plus valables
+export const setOpenedLevel = (item: InventoryItem, pct: number): InventoryItem => {
+  const out = { ...item, openedLevel: Math.min(100, Math.max(0, Math.round(pct))) };
+  delete out.openedRemainingG;
+  return out;
+};
 
 // Stock en « unités équivalentes » : non entamés + entamés × niveau restant (niveau inconnu : 100 %)
 export const equivalentUnits = (item: InventoryItem) => {

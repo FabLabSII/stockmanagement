@@ -72,6 +72,10 @@ export interface InventoryItem {
   // Filament : poids net d'une bobine (g, 1000 par défaut) et bobines RFID Bambu reconnues comme cet article
   spoolNetWeightG?: number;
   rfidSpools?: string[];
+  // Poids d'une bobine vide (g, pour l'étalonnage par pesée) et grammes restants dans les bobines entamées
+  // (valeur exacte après pesée ou déduction ; openedLevel en est l'arrondi en %)
+  spoolTareG?: number;
+  openedRemainingG?: number;
   history: StockHistoryEntry[];
 }
 
@@ -193,6 +197,22 @@ export interface StockLevelSnapshot {
   openedLevel?: number;
   openedAt?: string;
   isOpened?: boolean;
+  openedRemainingG?: number;
+}
+
+// Journal du stock (table stock_audit, tenue par la base ; lecture réservée au superadmin)
+export interface StockAuditFields extends StockLevelSnapshot { minQuantity?: number }
+export interface StockAuditEntry {
+  id: number;
+  at: string;
+  actor: string | null;          // e-mail de l'auteur ('' : SQL Editor ou service)
+  item_id: string;
+  item_name: string | null;
+  action: 'insert' | 'update' | 'delete';
+  before: StockAuditFields | null;
+  after: StockAuditFields | null;
+  entry: Partial<StockHistoryEntry> | null;
+  old_data: InventoryItem | null;
 }
 
 export interface StockDeductionLine {

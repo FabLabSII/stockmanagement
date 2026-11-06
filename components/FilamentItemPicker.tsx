@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, Ban } from 'lucide-react';
 import { FilamentUse, InventoryItem } from '../types';
-import { isFilamentItem, itemSwatch, rankItems, shortStock } from '../services/filamentStock';
+import { colorMatch, colorName, isFilamentItem, itemColor, itemSwatch, rankItems, shortStock } from '../services/filamentStock';
 import { SpoolDot } from './SpoolBadges';
 
-// Choix de l'article de l'inventaire pour une bobine utilisée : pastille de couleur, état du stock,
-// seulement les bobines de la même matière (les plus probables en tête), recherche pour le reste.
+// Choix de l'article de l'inventaire pour une bobine utilisée : pastille et nom de couleur, état du stock,
+// seulement la même matière, en groupes « même couleur » / « couleur non renseignée » / « autres couleurs ».
 interface FilamentItemPickerProps {
   use: FilamentUse;
   items: InventoryItem[];
@@ -14,7 +14,6 @@ interface FilamentItemPickerProps {
   label: string;                 // nom accessible (« Article de l'inventaire pour PLA Basic · A1 »)
 }
 
-const SHOWN = 5;
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 const Row: React.FC<{ item: InventoryItem; selected: boolean; onPick: () => void }> = ({ item, selected, onPick }) => (
@@ -24,7 +23,9 @@ const Row: React.FC<{ item: InventoryItem; selected: boolean; onPick: () => void
       <SpoolDot color={itemSwatch(item)} className="w-4 h-4" />
       <span className="min-w-0 flex-1">
         <span className="block text-sm text-slate-800 truncate">{item.name}</span>
-        <span className={`block text-[11px] ${item.quantity === 0 ? 'text-rose-600' : 'text-slate-400'}`}>{shortStock(item)}</span>
+        <span className="block text-[11px] text-slate-400">
+          {itemColor(item)?.name || <span className="italic">couleur non renseignée</span>} · <span className={item.quantity === 0 ? 'text-rose-600' : ''}>{shortStock(item)}</span>
+        </span>
       </span>
       {selected && <Check className="w-4 h-4 text-indigo-600 shrink-0" />}
     </button>
@@ -34,22 +35,35 @@ const Row: React.FC<{ item: InventoryItem; selected: boolean; onPick: () => void
 const FilamentItemPicker: React.FC<FilamentItemPickerProps> = ({ use, items, value, onChange, label }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [showAll, setShowAll] = useState(false);
+  const [showOthers, setShowOthers] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const selected = items.find(i => i.id === value);
 
+  const spoolColor = colorName(use.color);
   const ranked = useMemo(() => rankItems(use, items), [use, items]);
-  const list = useMemo(() => {
+  // Groupes (sans recherche) : bobine RFID reconnue, même couleur, couleur non renseignée, autres couleurs
+  const groups = useMemo(() => {
+    const rfid = ranked.filter(i => use.uuid && i.rfidSpools?.includes(use.uuid));
+    const rest = ranked.filter(i => !rfid.includes(i));
+    const by = (m: string) => rest.filter(i => colorMatch(use, i) === m);
+    return [
+      { key: 'rfid', title: 'Bobine RFID déjà reconnue', list: rfid },
+      { key: 'same', title: spoolColor ? `Même couleur : ${spoolColor}` : `${use.type ?? 'Filament'}`, list: spoolColor ? by('same') : rest },
+      { key: 'unknown', title: 'Couleur non renseignée dans l\'inventaire', list: spoolColor ? by('unknown') : [] },
+      { key: 'other', title: 'Autres couleurs', list: spoolColor ? by('other') : [] },
+    ].filter(g => g.list.length);
+  }, [ranked, use, spoolColor]);
+  const othersOnly = groups.every(g => g.key === 'other');
+  const searchList = useMemo(() => {
     const q = norm(query.trim());
-    if (!q) return showAll ? ranked : ranked.slice(0, SHOWN);
+    if (!q) return [];
     // Recherche : filaments d'abord (toutes matières), puis les autres articles
     const hit = (i: InventoryItem) => norm(`${i.name} ${i.brand ?? ''} ${i.color ?? ''}`).includes(q);
     const fil = items.filter(i => isFilamentItem(i) && hit(i)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
     const other = items.filter(i => !isFilamentItem(i) && hit(i)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
     return [...fil, ...other].slice(0, 30);
-  }, [query, showAll, ranked, items]);
-  const hidden = query.trim() || showAll ? 0 : ranked.length - list.length;
+  }, [query, items]);
 
   useEffect(() => { if (open) searchRef.current?.focus(); }, [open]);
   // Fermeture : clic à l'extérieur
@@ -60,7 +74,7 @@ const FilamentItemPicker: React.FC<FilamentItemPickerProps> = ({ use, items, val
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
 
-  const pick = (id: string) => { onChange(id); setOpen(false); setQuery(''); setShowAll(false); };
+  const pick = (id: string) => { onChange(id); setOpen(false); setQuery(''); setShowOthers(false); };
 
   return (
     <div ref={boxRef} className="min-w-0" onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); } }}>
@@ -88,24 +102,32 @@ const FilamentItemPicker: React.FC<FilamentItemPickerProps> = ({ use, items, val
               placeholder="Rechercher (nom, couleur…)"
               className="w-full pl-8 pr-2 py-1.5 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
           </div>
-          {!query.trim() && (
-            <p className="px-2 pt-1 text-[10px] font-black uppercase tracking-widest text-slate-400">
-              {use.type ? `${use.type} — les plus probables d'abord` : 'Filaments'}
-            </p>
-          )}
-          <ul aria-label={label} className="max-h-64 overflow-y-auto">
-            {list.map(it => <Row key={it.id} item={it} selected={it.id === value} onPick={() => pick(it.id)} />)}
-            {!list.length && (
-              <li className="px-3 py-2 text-xs text-slate-400">
-                {query.trim() ? 'Aucun article trouvé.' : `Aucun article ${use.type ?? ''} dans l'inventaire : utilisez la recherche.`}
-              </li>
-            )}
-          </ul>
-          {hidden > 0 && (
-            <button type="button" onClick={() => setShowAll(true)} className="w-full px-3 py-1.5 text-xs text-indigo-600 hover:bg-slate-50 rounded-lg text-left">
-              Afficher les {hidden} autre{hidden > 1 ? 's' : ''} {use.type ?? ''}
-            </button>
-          )}
+          <div className="max-h-72 overflow-y-auto space-y-1">
+            {query.trim() ? (
+              <ul aria-label={label}>
+                {searchList.map(it => <Row key={it.id} item={it} selected={it.id === value} onPick={() => pick(it.id)} />)}
+                {!searchList.length && <li className="px-3 py-2 text-xs text-slate-400">Aucun article trouvé.</li>}
+              </ul>
+            ) : !groups.length ? (
+              <p className="px-3 py-2 text-xs text-slate-400">Aucun article {use.type ?? ''} dans l'inventaire : utilisez la recherche.</p>
+            ) : groups.map(g => {
+              const collapsed = g.key === 'other' && !othersOnly && !showOthers;
+              return (
+                <div key={g.key} data-group={g.key}>
+                  <p className="px-2 pt-1 text-[10px] font-black uppercase tracking-widest text-slate-400">{g.title}</p>
+                  {collapsed ? (
+                    <button type="button" onClick={() => setShowOthers(true)} className="w-full px-3 py-1.5 text-xs text-indigo-600 hover:bg-slate-50 rounded-lg text-left">
+                      Afficher {g.list.length} {use.type ?? ''} d'une autre couleur
+                    </button>
+                  ) : (
+                    <ul aria-label={`${label} — ${g.title}`}>
+                      {g.list.slice(0, g.key === 'other' ? 12 : 30).map(it => <Row key={it.id} item={it} selected={it.id === value} onPick={() => pick(it.id)} />)}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
           <div className="border-t border-slate-100 pt-1">
             <button type="button" aria-current={!value || undefined} onClick={() => pick('')}
               className="w-full flex items-center gap-2 px-3 py-1.5 text-sm text-slate-500 hover:bg-slate-50 rounded-lg text-left">

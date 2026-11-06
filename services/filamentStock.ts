@@ -13,6 +13,9 @@ const MAX_RFID_PER_ITEM = 40;
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[-_/]+/g, ' ');
 const FILAMENT_WORDS = /\b(filament|bobine|pla|petg|abs|asa|tpu|pva|hips|pa|pc|pet|pla\+|nylon)\b/;
 
+const r1 = (g: number) => Math.round(g * 10) / 10;
+const fmtG = (g: number) => `${g.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} g`;
+
 export const spoolWeight = (item: InventoryItem) => item.spoolNetWeightG && item.spoolNetWeightG > 0 ? item.spoolNetWeightG : DEFAULT_SPOOL_G;
 
 /** Article de filament : consommable 3D dont le nom ou la description évoque une bobine, ou déjà réglé comme tel */
@@ -28,13 +31,6 @@ const COLOR_NAMES: Array<[string, number, number, number]> = [
   ['cyan', 0, 180, 210], ['violet', 110, 60, 180], ['rose', 245, 100, 150], ['rose', 250, 190, 205],
   ['marron', 120, 80, 50], ['beige', 230, 210, 180], ['or', 210, 170, 70], ['argent', 170, 175, 180],
 ];
-const SYNONYMS: Record<string, string[]> = {
-  noir: ['noir', 'black'], blanc: ['blanc', 'white', 'ivoire'], gris: ['gris', 'grey', 'gray', 'argent', 'silver'],
-  rouge: ['rouge', 'red', 'bordeaux'], orange: ['orange'], jaune: ['jaune', 'yellow'], vert: ['vert', 'green'],
-  bleu: ['bleu', 'blue', 'marine'], cyan: ['cyan', 'turquoise', 'bleu'], violet: ['violet', 'purple', 'mauve'],
-  rose: ['rose', 'pink', 'magenta'], marron: ['marron', 'brown', 'brun', 'bois'], beige: ['beige', 'sable', 'ivoire'],
-  or: ['or', 'gold', 'dore'], argent: ['argent', 'silver', 'gris'],
-};
 
 export const colorName = (hex: string | null): string | null => {
   if (!hex || !/^[0-9a-f]{6}$/i.test(hex)) return null;
@@ -64,55 +60,79 @@ export const scoreItem = (use: SpoolInfo, item: InventoryItem): number => {
     if (variant && !hasWord(text.replace(variant[0], ' '), type)) return -1;
     score += 40;
   }
-  const color = colorName(use.color);
-  if (color && SYNONYMS[color].some(w => hasWord(text, w))) score += 30;
+  if (colorMatch(use, item) === 'same') score += 30;
   score += norm(use.brand ?? '').split(/\s+/).filter(w => w.length > 2 && w !== type && hasWord(text, w)).length * 10;
   if (use.uuid && hasWord(text, 'bambu')) score += 5;
   if (item.quantity > 0) score += 1;
   return score;
 };
 
-/** Articles de filament de la même matière, du plus probable au moins probable */
+const GROUP_ORDER: Record<ColorMatch, number> = { same: 0, unknown: 1, other: 2 };
+
+/** Articles de filament de la même matière : même couleur d'abord, puis couleur non renseignée, puis autres couleurs */
 export const rankItems = (use: SpoolInfo, items: InventoryItem[]): InventoryItem[] =>
   items.filter(isFilamentItem)
-    .map(item => ({ item, score: scoreItem(use, item) }))
+    .map(item => ({ item, score: scoreItem(use, item), group: GROUP_ORDER[colorMatch(use, item)] }))
     .filter(x => x.score >= 0)
-    .sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name, 'fr'))
+    .sort((a, b) => (b.score >= 1000 ? 1 : 0) - (a.score >= 1000 ? 1 : 0) || a.group - b.group
+      || b.score - a.score || a.item.name.localeCompare(b.item.name, 'fr'))
     .map(x => x.item);
 
-/** Article de l'inventaire le plus probable pour une bobine utilisée (RFID reconnue, sinon matière + couleur) */
+/** Article proposé d'office : bobine RFID déjà reconnue, sinon même matière ET même couleur
+ *  (jamais un article dont la couleur est différente ou non renseignée quand celle de la bobine est connue) */
 export const suggestItem = (use: SpoolInfo, items: InventoryItem[]): InventoryItem | null => {
   const [best] = rankItems(use, items);
   if (!best) return null;
-  return scoreItem(use, best) >= (use.type ? 40 : 30) ? best : null;
+  const score = scoreItem(use, best);
+  if (score >= 1000) return best;
+  if (colorName(use.color)) return colorMatch(use, best) === 'same' ? best : null;
+  return score >= (use.type ? 40 : 30) ? best : null;
 };
 
-// Pastille de couleur d'un article, d'après son champ couleur ou son nom (« Rouge », « PLA noir mat »…)
-const SWATCHES: Array<[string[], string]> = [
-  [['transparent', 'translucide', 'naturel', 'natural', 'clear'], 'F1F5F9'],
-  [['argent', 'silver'], 'B4B9BE'], [['or', 'gold', 'dore'], 'D4AF37'], [['beige', 'sable', 'ivoire'], 'E6D2B4'],
-  [['cyan', 'turquoise'], '00B4D2'], [['rose', 'pink', 'magenta'], 'F56496'], [['marron', 'brown', 'brun', 'bois'], '7D5032'],
-  [['violet', 'purple', 'mauve'], '6E3CB4'], [['orange'], 'FF6A13'], [['jaune', 'yellow'], 'F4D03F'],
-  [['vert', 'green'], '00AE42'], [['rouge', 'red', 'bordeaux'], 'C12E1F'], [['bleu', 'blue', 'marine'], '0A50C8'],
-  [['gris', 'grey', 'gray'], '8E9089'], [['noir', 'black'], '1A1A1A'], [['blanc', 'white'], 'FFFFFF'],
+// Couleur d'un article, d'après son champ couleur ou son nom (« Rouge », « PLA noir mat »…). Noms identiques à colorName().
+const SWATCHES: Array<[string, string[], string]> = [
+  ['transparent', ['transparent', 'translucide', 'naturel', 'natural', 'clear'], 'F1F5F9'],
+  ['argent', ['argent', 'silver'], 'B4B9BE'], ['or', ['or', 'gold', 'dore'], 'D4AF37'], ['beige', ['beige', 'sable', 'ivoire'], 'E6D2B4'],
+  ['cyan', ['cyan', 'turquoise'], '00B4D2'], ['rose', ['rose', 'pink', 'magenta'], 'F56496'],
+  ['marron', ['marron', 'brown', 'brun', 'bois'], '7D5032'], ['violet', ['violet', 'purple', 'mauve'], '6E3CB4'],
+  ['orange', ['orange'], 'FF6A13'], ['jaune', ['jaune', 'yellow'], 'F4D03F'], ['vert', ['vert', 'green'], '00AE42'],
+  ['rouge', ['rouge', 'red', 'bordeaux'], 'C12E1F'], ['bleu', ['bleu', 'blue', 'marine'], '0A50C8'],
+  ['gris', ['gris', 'grey', 'gray'], '8E9089'], ['noir', ['noir', 'black'], '1A1A1A'], ['blanc', ['blanc', 'white'], 'FFFFFF'],
 ];
-export const itemSwatch = (item: Pick<InventoryItem, 'name' | 'color'>): string | null => {
+
+/** Couleur d'un article (nom et pastille), null si ni son champ couleur ni son nom n'en indiquent */
+export const itemColor = (item: Pick<InventoryItem, 'name' | 'color'>): { name: string; hex: string } | null => {
   for (const text of [item.color ?? '', item.name]) {
     const t = norm(text);
     const hex = t.match(/#?([0-9a-f]{6})\b/)?.[1];
-    if (hex) return hex.toUpperCase();
-    const found = SWATCHES.find(([ws]) => ws.some(w => hasWord(t, w)));
-    if (found) return found[1];
+    if (hex) return { name: colorName(hex) ?? '', hex: hex.toUpperCase() };
+    const found = SWATCHES.find(([, ws]) => ws.some(w => hasWord(t, w)));
+    if (found) return { name: found[0], hex: found[2] };
   }
   return null;
+};
+export const itemSwatch = (item: Pick<InventoryItem, 'name' | 'color'>): string | null => itemColor(item)?.hex ?? null;
+
+export type ColorMatch = 'same' | 'other' | 'unknown';
+const CLOSE_COLORS = [['gris', 'argent'], ['bleu', 'cyan']];
+/** La couleur de l'article correspond-elle à celle de la bobine ? 'unknown' si l'une des deux est inconnue */
+export const colorMatch = (use: Pick<FilamentUse, 'color'>, item: Pick<InventoryItem, 'name' | 'color'>): ColorMatch => {
+  const spool = colorName(use.color);
+  const own = itemColor(item)?.name;
+  if (!spool || !own) return 'unknown';
+  return spool === own || CLOSE_COLORS.some(g => g.includes(spool) && g.includes(own)) ? 'same' : 'other';
 };
 
 /** Résumé court du stock d'un article : « 3 bobines · 1 entamée à 62 % » */
 export const shortStock = (s: StockLevelSnapshot) => {
   const k = Math.min(s.quantity, s.openedQuantity ?? (s.isOpened ? 1 : 0));
   const base = s.quantity === 0 ? 'épuisé' : `${s.quantity} bobine${s.quantity > 1 ? 's' : ''}`;
-  return k > 0 ? `${base} · ${k > 1 ? `${k} entamées` : '1 entamée'}${s.openedLevel !== undefined ? ` à ${s.openedLevel} %` : ''}` : base;
+  return k > 0 ? `${base} · ${k > 1 ? `${k} entamées` : '1 entamée'}${levelText(s)}` : base;
 };
+
+// « à 16 % (162 g) » : % arrondi et, s'ils sont connus (pesée, déduction), les grammes restants
+const levelText = (s: StockLevelSnapshot) =>
+  s.openedLevel === undefined ? '' : ` à ${s.openedLevel} %${s.openedRemainingG != null ? ` (${fmtG(Math.round(s.openedRemainingG))})` : ''}`;
 
 /** Bobines réellement utilisées : si le fichier de l'impression a été lu, il fait foi, et une bobine sans mesure
  *  (sélectionnée un instant au démarrage, avant le chargement de la bonne) est écartée. Niveau 0 % = inconnu. */
@@ -152,15 +172,16 @@ export const snapshot = (item: InventoryItem): StockLevelSnapshot => ({
   ...(item.openedLevel !== undefined ? { openedLevel: item.openedLevel } : {}),
   ...(item.openedAt !== undefined ? { openedAt: item.openedAt } : {}),
   ...(item.isOpened !== undefined ? { isOpened: item.isOpened } : {}),
+  ...(item.openedRemainingG !== undefined ? { openedRemainingG: item.openedRemainingG } : {}),
 });
 
 const sameLevels = (a: StockLevelSnapshot, b: StockLevelSnapshot) =>
   a.quantity === b.quantity && (a.openedQuantity ?? 0) === (b.openedQuantity ?? 0) &&
-  (a.openedLevel ?? null) === (b.openedLevel ?? null);
+  (a.openedLevel ?? null) === (b.openedLevel ?? null) && (a.openedRemainingG ?? null) === (b.openedRemainingG ?? null);
 
 const withLevels = (item: InventoryItem, s: StockLevelSnapshot): InventoryItem => {
   const out: InventoryItem = { ...item, quantity: s.quantity };
-  for (const k of ['openedQuantity', 'openedLevel', 'openedAt', 'isOpened'] as const) {
+  for (const k of ['openedQuantity', 'openedLevel', 'openedAt', 'isOpened', 'openedRemainingG'] as const) {
     if (s[k] === undefined) delete out[k]; else (out as unknown as Record<string, unknown>)[k] = s[k];
   }
   return out;
@@ -172,6 +193,13 @@ export interface Consumption {
   missingG: number;     // filament consommé au-delà du stock (stock épuisé)
 }
 
+/** Grammes restants dans les bobines entamées : valeur exacte (pesée, déduction), sinon d'après le % */
+export const openedGrams = (item: InventoryItem) => {
+  const k = getOpenedCount(item);
+  if (k === 0) return 0;
+  return item.openedRemainingG ?? k * spoolWeight(item) * (item.openedLevel ?? 100) / 100;
+};
+
 /** Retire `grams` de filament d'un article. `rfidRemain` : % réel de la bobine RFID après l'impression. */
 export const consumeFilament = (
   item: InventoryItem, grams: number, user: string, label: string, opts: { rfidRemain?: number | null; project?: string; now?: Date } = {},
@@ -179,7 +207,7 @@ export const consumeFilament = (
   const now = opts.now ?? new Date();
   const w = spoolWeight(item);
   let q = item.quantity, k = getOpenedCount(item);
-  let pool = k * w * (item.openedLevel ?? 100) / 100;
+  let pool = openedGrams(item);
   let openedAt = item.openedAt;
   let left = Math.max(0, grams), emptied = 0;
   if (k === 0 && q > 0) { k = 1; pool = w; openedAt = now.toISOString(); }
@@ -192,20 +220,22 @@ export const consumeFilament = (
       else left = left > 0.5 ? left : 0;
     }
   }
-  let level = k > 0 ? Math.min(100, Math.max(0, Math.round(pool / (k * w) * 100))) : undefined;
-  // Bobine RFID seule entamée : le % mesuré par l'imprimante est plus fiable que le calcul
-  if (k === 1 && opts.rfidRemain != null && opts.rfidRemain > 0 && opts.rfidRemain <= 100) level = opts.rfidRemain;
+  // Bobine RFID seule entamée : le % mesuré par l'imprimante est plus fiable que le calcul (sauf après une pesée)
+  if (k === 1 && opts.rfidRemain != null && opts.rfidRemain > 0 && opts.rfidRemain <= 100 && item.openedRemainingG == null) {
+    pool = w * opts.rfidRemain / 100;
+  }
+  const level = k > 0 ? Math.min(100, Math.max(0, Math.round(pool / (k * w) * 100))) : undefined;
 
   const note = `${label} : ${grams.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} g` +
     (emptied ? ` · ${emptied} bobine${emptied > 1 ? 's' : ''} terminée${emptied > 1 ? 's' : ''}` : '') +
-    (level !== undefined ? ` · bobine entamée à ${level} %` : '');
+    (level !== undefined ? ` · bobine${k > 1 ? 's' : ''} entamée${k > 1 ? 's' : ''} à ${level} % (${fmtG(Math.round(pool))})` : '');
   const entry = { ...createHistoryEntry(StockMovementType.REMOVAL, emptied ? -emptied : 0, q, user, opts.project, now), note };
   const out: InventoryItem = {
     ...item, quantity: q, openedQuantity: k, isOpened: k > 0,
     lastUpdated: now.toISOString().split('T')[0], history: [...item.history, entry],
   };
-  if (k > 0) { out.openedLevel = level; if (openedAt) out.openedAt = openedAt; }
-  else { delete out.openedLevel; delete out.openedAt; }
+  if (k > 0) { out.openedLevel = level; out.openedRemainingG = r1(pool); if (openedAt) out.openedAt = openedAt; }
+  else { delete out.openedLevel; delete out.openedAt; delete out.openedRemainingG; }
   return { item: out, emptied, missingG: Math.round(left * 10) / 10 };
 };
 
@@ -214,12 +244,39 @@ export const restoreFilament = (item: InventoryItem, grams: number): InventoryIt
   const w = spoolWeight(item);
   let q = item.quantity, k = getOpenedCount(item);
   if (k === 0) return item;   // plus aucune bobine entamée : impossible de savoir où remettre le filament
-  const pool = k * w * (item.openedLevel ?? 100) / 100 + grams;
+  const pool = openedGrams(item) + grams;
   const need = Math.max(k, Math.ceil(pool / w - 0.0005));
   q += need - k; k = need;
   const out: InventoryItem = { ...item, quantity: q, openedQuantity: k, isOpened: k > 0 };
-  if (k > 0) out.openedLevel = Math.min(100, Math.round(pool / (k * w) * 100));
+  if (k > 0) { out.openedLevel = Math.min(100, Math.round(pool / (k * w) * 100)); out.openedRemainingG = r1(pool); }
   return out;
+};
+
+export const EMPTY_SPOOL_G = 5;   // moins de 5 g restants après pesée : bobine vide
+
+export interface Weighing { item: InventoryItem; remaining: number[]; emptied: number }
+
+/** Étalonnage par pesée des bobines entamées : poids pesés (g, bobine comprise) − poids de la bobine vide
+ *  = grammes restants exacts. Une bobine quasi vide (< 5 g) est retirée du stock. */
+export const calibrateByWeight = (item: InventoryItem, grossWeights: number[], tareG: number, user: string, now = new Date()): Weighing => {
+  const w = spoolWeight(item);
+  const remaining = grossWeights.map(g => Math.min(w, Math.max(0, r1(g - tareG))));
+  const kept = remaining.filter(r => r >= EMPTY_SPOOL_G);
+  const emptied = remaining.length - kept.length;
+  const pool = kept.reduce((s, r) => s + r, 0);
+  const k = kept.length, q = Math.max(0, item.quantity - emptied);
+  const level = k > 0 ? Math.min(100, Math.round(pool / (k * w) * 100)) : undefined;
+  const note = `Étalonnage par pesée (bobine vide ${fmtG(tareG)}) : ${remaining.map(r => fmtG(Math.round(r))).join(' + ')} restant${remaining.length > 1 ? 's' : ''}` +
+    (emptied ? ` · ${emptied} bobine${emptied > 1 ? 's' : ''} vide${emptied > 1 ? 's' : ''} retirée${emptied > 1 ? 's' : ''}` : '') +
+    (level !== undefined ? ` · ${level} %` : '');
+  const entry = { ...createHistoryEntry(StockMovementType.ADJUSTMENT, emptied ? -emptied : 0, q, user, undefined, now), note };
+  const out: InventoryItem = {
+    ...item, quantity: q, openedQuantity: k, isOpened: k > 0, spoolTareG: tareG,
+    lastUpdated: now.toISOString().split('T')[0], history: [...item.history, entry],
+  };
+  if (k > 0) { out.openedLevel = level; out.openedRemainingG = r1(pool); }
+  else { delete out.openedLevel; delete out.openedAt; delete out.openedRemainingG; }
+  return { item: out, remaining, emptied };
 };
 
 export interface PlannedLine { use: FilamentUse; itemId: string; grams: number }
@@ -275,7 +332,7 @@ export const planRevert = (deduction: StockDeduction, items: InventoryItem[], us
 export const describeStock = (s: StockLevelSnapshot) => {
   const k = Math.min(s.quantity, s.openedQuantity ?? (s.isOpened ? 1 : 0));
   const base = `${s.quantity} bobine${s.quantity > 1 ? 's' : ''}`;
-  return k > 0 ? `${base} dont ${k} entamée${k > 1 ? 's' : ''}${s.openedLevel !== undefined ? ` à ${s.openedLevel} %` : ''}` : base;
+  return k > 0 ? `${base} dont ${k} entamée${k > 1 ? 's' : ''}${levelText(s)}` : base;
 };
 
 /** Une impression a-t-elle du filament à déduire ? (pas encore déduite, et pas annulée sans consommation) */

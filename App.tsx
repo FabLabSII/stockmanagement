@@ -17,6 +17,7 @@ import LoginScreen from './components/LoginScreen';
 import AIAssistant, { ChatUIMessage, CHAT_WELCOME } from './components/AIAssistant';
 import LoanPanel from './components/LoanPanel';
 import ReservationPanel from './components/ReservationPanel';
+import StockAuditPanel from './components/StockAuditPanel';
 import { nextMachineOrder } from './services/machineOrder';
 import { usePrinterStatuses, usePrintJobs, setPrinterAccessCode, sendPrinterCommand, PrinterCommand } from './services/printerStatus';
 import { isSuperAdmin, canManageMember, protectSuperAdmin } from './services/superAdmin';
@@ -205,6 +206,12 @@ const App: React.FC = () => {
       }
       return next;
     }));
+  };
+
+  // Journal du stock : restauration d'un article (état d'avant une modification, ou article supprimé recréé)
+  const handleRestoreItem = (restored: InventoryItem) => {
+    if (!isSuperAdmin(currentUser)) return;
+    setItems(items.some(i => i.id === restored.id) ? items.map(i => (i.id === restored.id ? restored : i)) : [restored, ...items]);
   };
 
   const handleUpdateItemDetails = (updatedItem: InventoryItem) => {
@@ -431,7 +438,7 @@ const App: React.FC = () => {
         </div>
         <div className="flex-1 overflow-y-auto custom-scrollbar pr-1 md:pr-2">
             {currentView === 'dashboard' && <Dashboard items={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} onChangeView={setCurrentView} supabase={supabase ?? undefined} onPrinterCommand={onPrinterCommand} />}
-            {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} onOpenUnit={handleOpenUnit} onApplyCounts={handleApplyCounts} onSetOpenedLevel={handleSetOpenedLevel} currentUser={currentUser} />}
+            {currentView === 'inventory' && <InventoryList items={items} onUpdateQuantity={handleUpdateQuantity} onDeleteItem={(id) => setConfirmModal({ isOpen: true, title: "Supprimer", message: "Cette action supprimera définitivement l'article.", onConfirm: () => deleteItem(id, items.filter(i => i.id !== id)), isDestructive: true })} onViewHistory={setHistoryItem} onEditItem={setEditingItem} onShowQR={setQrItem} onOpenUnit={handleOpenUnit} onApplyCounts={handleApplyCounts} onSetOpenedLevel={handleSetOpenedLevel} onCalibrateItem={updated => handleApplyItems([updated])} journal={isSuperAdmin(currentUser) ? <StockAuditPanel supabase={supabase} items={items} members={teamMembers} currentUser={currentUser} onRestore={handleRestoreItem} /> : undefined} currentUser={currentUser} />}
             {currentView === 'loans' && <LoanPanel loans={loans} items={items} members={teamMembers} currentUser={currentUser} onAddLoan={handleAddLoan} onReturnLoan={handleReturnLoan} />}
             {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} printerStatuses={livePrinterStatuses} printArchive={printArchive} items={items} onApplyItems={handleApplyItems} settings={settings} />}
             {currentView === 'orders' && <OrderPanel items={items} />}
