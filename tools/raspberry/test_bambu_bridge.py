@@ -508,12 +508,12 @@ class Consumption(unittest.TestCase):
         e = run_job(ams_report(remain0=80), ams_report(remain0=78))
         e["filaments"] = b.filament_usage(e["job"], [{"type": "PLA", "color": "C12E1F", "used_g": 12.46, "used_m": 4.18}], 1.0)
         row = b.archive_row(e, None)
-        self.assertEqual((row["filament_g"], row["material"], len(row["filaments"])), (12.5, "PLA", 1))
-        self.assertIn("Filament : PLA Basic [A1] : 12,5 g", b.format_event(e)["details"])
+        self.assertEqual((row["filament_g"], row["material"], len(row["filaments"])), (12.5, "PLA rouge", 1))
+        self.assertIn("Filament : PLA Basic rouge (A1) : 12,5 g", b.format_event(e)["details"])
         e["filaments"] = [{"slot": "A2", "type": "PETG", "used_g": None, "source": None}]
         row = b.archive_row(e, None)
         self.assertNotIn("filament_g", row)                         # masse inconnue : à saisir dans la fiche
-        self.assertIn("PETG [A2] : quantité à saisir", b.format_event(e)["details"])
+        self.assertIn("PETG (A2) : quantité à saisir", b.format_event(e)["details"])
         self.assertNotIn("filaments", b.archive_row({**EVENT}, None))
 
     def test_notifier_ne_bloque_jamais(self):
@@ -580,3 +580,43 @@ class UnknownLevel(unittest.TestCase):
         e = run_job(ams_report(remain0=0), ams_report(remain0=0))
         [f] = b.filament_usage(e["job"], [], 1.0)
         self.assertEqual((f["used_g"], f["source"]), (None, None))      # à saisir, et non « ≈ 0 g »
+
+
+class StartupSlot(unittest.TestCase):
+    """Au démarrage, l'AMS a encore l'ancienne bobine (A1) sélectionnée avant de charger A2."""
+
+    def job(self):
+        p = printer()
+        p.merge({"gcode_state": "RUNNING", "mc_percent": 0, **ams_report(tray_now="0")}, 1, wall=T0)   # A1 un instant
+        p.merge({"mc_percent": 0, **ams_report(tray_now="1")}, 2, wall=T0 + 60)                      # A2 chargée
+        p.merge({"mc_percent": 60}, 3, wall=T0 + 1800)
+        p.merge({"mc_percent": 100}, 4, wall=T0 + 3000)
+        p.merge({"gcode_state": "FINISH"}, 5, wall=T0 + 3600)
+        [e] = p.pop_events()
+        return e
+
+    def test_une_seule_ligne_avec_le_fichier(self):
+        e = self.job()
+        self.assertEqual(e["job"]["used"], ["A1", "A2"])
+        out = b.filament_usage(e["job"], [{"type": "PETG", "color": "FFFFFF", "used_g": 11.8, "used_m": 3.97}], 1.0)
+        self.assertEqual([(f["slot"], f["used_g"]) for f in out], [("A2", 11.8)])
+
+    def test_une_seule_ligne_sans_fichier(self):
+        out = b.filament_usage(self.job()["job"], [], 1.0)
+        self.assertEqual([f["slot"] for f in out], ["A2"])
+
+    def test_couleur_differente_dans_le_fichier(self):
+        # Le fichier annonce un PLA « bleu », la bobine utilisée est un PLA rouge : c'est la même
+        p = printer()
+        p.merge({"gcode_state": "RUNNING", "mc_percent": 0, **ams_report(tray_now="0")}, 1, wall=T0)
+        p.merge({"mc_percent": 100}, 2, wall=T0 + 3000)
+        p.merge({"gcode_state": "FINISH"}, 3, wall=T0 + 3600)
+        [e] = p.pop_events()
+        [f] = b.filament_usage(e["job"], [{"type": "PLA", "color": "0A50C8", "used_g": 5.0, "used_m": 1.7}], 1.0)
+        self.assertEqual((f["slot"], f["used_g"], f["color"]), ("A1", 5.0, "C12E1F"))   # couleur de la bobine de l'AMS
+
+    def test_noms_de_couleur(self):
+        self.assertEqual([b.color_name(c) for c in ("C12E1F", "000000", "FFFFFF", "0A50C8", "00AE42")],
+                         ["rouge", "noir", "blanc", "bleu", "vert"])
+        self.assertIsNone(b.color_name(None))
+        self.assertEqual(b.spool_label({"type": "PLA", "brand": None, "color": "0A50C8", "slot": "A2"}), "PLA bleu (A2)")

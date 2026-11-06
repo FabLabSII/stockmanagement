@@ -1,5 +1,6 @@
 import React from 'react';
 import { AmsSpool, FilamentUse } from '../types';
+import { spoolName } from '../services/filamentStock';
 
 // Pastille de couleur d'une bobine (gris hachuré si la couleur est inconnue)
 export const SpoolDot: React.FC<{ color: string | null; className?: string }> = ({ color, className = 'w-3 h-3' }) => (
@@ -10,19 +11,18 @@ export const SpoolDot: React.FC<{ color: string | null; className?: string }> = 
   />
 );
 
-const spoolName = (s: { brand: string | null; type: string | null }) => s.brand || s.type || 'Filament';
 
 // Bobines chargées dans l'AMS d'une imprimante (tableau de bord)
 export const AmsSpools: React.FC<{ spools: AmsSpool[] }> = ({ spools }) => (
   <div className="mt-2 flex flex-wrap gap-1" aria-label="Bobines chargées">
     {spools.map(s => (
       <span key={s.slot}
-        title={`${s.slot} · ${spoolName(s)}${s.remain != null ? ` · ${s.remain} % restant` : ' · niveau inconnu (support externe, bobine sans puce RFID ou option AMS « Mise à jour de la capacité restante » désactivée)'}${s.active ? ' · en cours d\'utilisation' : ''}`}
+        title={`${s.slot} · ${spoolName(s)}${!!s.remain && s.remain > 0 ? ` · ${s.remain} % restant` : ' · niveau inconnu (support externe, bobine sans puce RFID ou option AMS « Mise à jour de la capacité restante » désactivée)'}${s.active ? ' · en cours d\'utilisation' : ''}`}
         className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] bg-white/70 ${s.active ? 'border-slate-500 font-semibold text-slate-700' : 'border-slate-200 text-slate-500'}`}>
         <SpoolDot color={s.color} className="w-2.5 h-2.5" />
         <span className="font-mono">{s.slot}</span>
         <span className="truncate max-w-[80px]">{s.type}</span>
-        {s.remain != null && <span className="tabular-nums text-slate-400">{s.remain}%</span>}
+        {!!s.remain && s.remain > 0 && <span className="tabular-nums text-slate-400">{s.remain}%</span>}
       </span>
     ))}
   </div>
@@ -42,7 +42,8 @@ export const FilamentUsage: React.FC<{ entries: FilamentUse[] }> = ({ entries })
       <li key={`${e.slot}-${i}`} className="flex items-center gap-2 text-sm text-slate-700">
         <SpoolDot color={e.color} />
         <span className="min-w-0 flex-1 truncate">
-          {spoolName(e)}{e.slot ? <span className="text-slate-400 font-mono text-xs"> · {e.slot}</span> : null}
+          {e.slot && <span className="inline-block mr-1.5 px-1.5 rounded bg-slate-200/70 text-slate-600 font-mono text-xs" title={e.slot === 'Ext' ? 'Support externe' : `Logement ${e.slot} de l'AMS`}>{e.slot}</span>}
+          {spoolName(e)}
           {e.uuid ? <span className="text-[10px] text-slate-400"> · RFID</span> : null}
         </span>
         <span className="text-right">

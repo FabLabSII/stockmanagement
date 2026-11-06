@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PackageMinus, Loader2, CheckCircle2, AlertTriangle, Undo2, ArrowRight, Bell, Ban, X } from 'lucide-react';
 import { FilamentUse, InventoryItem, PrintJob, StockDeduction, TeamMember } from '../types';
 import { PrintArchive } from '../services/printerStatus';
-import { deductionCandidates, describeStock, itemSwatch, planDeduction, planRevert, suggestItem } from '../services/filamentStock';
+import { deductionCandidates, describeStock, itemSwatch, planDeduction, planRevert, spoolName, suggestItem } from '../services/filamentStock';
 import { SpoolDot } from './SpoolBadges';
 import FilamentItemPicker from './FilamentItemPicker';
 import ConfirmModal from './ConfirmModal';
@@ -23,7 +23,7 @@ const labelCls = 'text-[10px] font-black text-slate-400 uppercase tracking-wides
 const parseGrams = (s: string) => { const n = parseFloat(s.replace(',', '.').trim()); return Number.isFinite(n) && n > 0 ? n : 0; };
 const fmtG = (g: number) => `${g.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} g`;
 const fmtDate = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const spoolLabel = (u: FilamentUse) => [u.brand || u.type || 'Filament', u.slot].filter(Boolean).join(' · ');
+const spoolLabel = (u: FilamentUse) => [u.slot, spoolName(u)].filter(Boolean).join(' · ');
 
 const RESULT_LABEL: Record<PrintJob['result'], string> = { finished: 'terminée', failed: 'échouée', cancelled: 'annulée' };
 
@@ -82,7 +82,7 @@ const DeductionConfirm: React.FC<{
           </ul>
           {skipped.map((u, i) => (
             <p key={i} className="text-xs text-slate-500 flex items-center gap-1.5"><Ban className="w-3.5 h-3.5" />
-              {[u.brand || u.type || 'Filament', u.slot].filter(Boolean).join(' · ')} : non déduite.</p>
+              {spoolLabel(u)} : non déduite.</p>
           ))}
           {missing.map(m => (
             <p key={m.name} className="text-xs text-rose-600 flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />

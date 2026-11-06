@@ -114,10 +114,26 @@ export const shortStock = (s: StockLevelSnapshot) => {
   return k > 0 ? `${base} · ${k > 1 ? `${k} entamées` : '1 entamée'}${s.openedLevel !== undefined ? ` à ${s.openedLevel} %` : ''}` : base;
 };
 
+/** Bobines réellement utilisées : si le fichier de l'impression a été lu, il fait foi, et une bobine sans mesure
+ *  (sélectionnée un instant au démarrage, avant le chargement de la bonne) est écartée. Niveau 0 % = inconnu. */
+export const usedFilaments = (job: Pick<PrintJob, 'filaments'>): FilamentUse[] => {
+  const all = (job.filaments ?? []).map(f => ({
+    ...f,
+    remain_start: f.remain_start && f.remain_start > 0 ? f.remain_start : null,
+    remain_end: f.remain_end && f.remain_end > 0 ? f.remain_end : null,
+  }));
+  const fromFile = all.some(f => f.source?.startsWith('fichier'));
+  return fromFile ? all.filter(f => f.used_g != null) : all;
+};
+
+/** « PLA Basic bleu » : matière (ou gamme Bambu) et couleur en toutes lettres */
+export const spoolName = (f: Pick<FilamentUse, 'brand' | 'type' | 'color'>) =>
+  [f.brand || f.type || 'Filament', colorName(f.color)].filter(Boolean).join(' ');
+
 /** Bobines à déduire d'une impression : celles mesurées par le pont, sinon la saisie de la fiche */
 export const deductionCandidates = (job: PrintJob): FilamentUse[] => {
   if (job.filaments?.length) {
-    const list = job.filaments.map(f => ({ ...f }));
+    const list = usedFilaments(job);
     // Une seule bobine sans mesure mais une masse saisie dans la fiche : on la reprend
     if (list.length === 1 && list[0].used_g == null && job.filament_g != null) list[0].used_g = job.filament_g;
     return list;

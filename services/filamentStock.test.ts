@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Category, FilamentUse, InventoryItem, PrintJob, StockMovementType } from '../types';
 import {
   colorName, consumeFilament, deductionCandidates, describeStock, isFilamentItem, itemSwatch, needsDeduction,
-  planDeduction, planRevert, rankItems, restoreFilament, shortStock, suggestItem,
+  planDeduction, planRevert, rankItems, restoreFilament, shortStock, spoolName, suggestItem, usedFilaments,
 } from './filamentStock';
 
 const NOW = new Date('2026-11-06T10:00:00Z');
@@ -211,5 +211,28 @@ describe('Sélecteur d\'article', () => {
     expect(shortStock({ quantity: 3, openedQuantity: 1, openedLevel: 62 })).toBe('3 bobines · 1 entamée à 62 %');
     expect(shortStock({ quantity: 0 })).toBe('épuisé');
     expect(shortStock({ quantity: 4, openedQuantity: 2, openedLevel: 40 })).toBe('4 bobines · 2 entamées à 40 %');
+  });
+});
+
+describe('Bobines utilisées (données réelles du 06/11)', () => {
+  // A1 sélectionnée un instant au démarrage, A2 réellement utilisée ; niveaux envoyés à 0 (inconnus)
+  const real = [
+    use({ slot: 'A2', type: 'PLA', brand: null, color: '0A50C8', used_g: 11.8, used_m: 3.97, source: 'fichier', remain_start: 0, remain_end: 0 }),
+    use({ slot: 'A1', type: 'PLA', brand: null, color: 'C12E1F', used_g: null, used_m: null, source: null, remain_start: 0, remain_end: 0 }),
+  ];
+  it('une seule ligne : la bobine du fichier', () => {
+    const out = usedFilaments({ filaments: real });
+    expect(out.map(f => f.slot)).toEqual(['A2']);
+    expect([out[0].remain_start, out[0].remain_end]).toEqual([null, null]);   // « 0 % → 0 % » masqué
+  });
+  it('sans fichier : toutes les bobines restent (à saisir)', () => {
+    expect(usedFilaments({ filaments: [real[1]] }).map(f => f.slot)).toEqual(['A1']);
+  });
+  it('déduction : une seule bobine proposée', () => {
+    expect(deductionCandidates(job({ filaments: real })).map(f => f.slot)).toEqual(['A2']);
+  });
+  it('nom avec la couleur', () => {
+    expect(spoolName(real[0])).toBe('PLA bleu');
+    expect(spoolName(use())).toBe('PLA Basic rouge');
   });
 });

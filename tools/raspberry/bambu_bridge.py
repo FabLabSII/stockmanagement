@@ -155,6 +155,7 @@ class PrinterState:
         self.stopped_by: str | None = None  # arrêt demandé depuis FabStock (par qui)
         self.job_slots: dict[str, dict] = {}   # bobines vues pendant l'impression (état au début, « end » à la fin)
         self.job_used: list[str] = []          # emplacements utilisés pendant l'impression
+        self.job_span: dict[str, list[int]] = {}   # avancement (%) au début et à la fin de l'utilisation de chaque emplacement
         self.job_percent = 0                   # avancement maximal observé
         self.lock = threading.Lock()
 
@@ -203,30 +204,34 @@ class PrinterState:
             after = self.data.get("gcode_state")
             if after in ACTIVE_STATES and self.job_started is None:
                 self.job_started = wall
-                self.job_slots, self.job_used, self.job_percent = {}, [], 0
+                self.job_slots, self.job_used, self.job_span, self.job_percent = {}, [], {}, 0
             if after in ACTIVE_STATES:
                 self._track_job()
             if before in ACTIVE_STATES and after in ("FINISH", "FAILED"):
                 self.events.append(self._event(after, wall))
                 self.job_started = None
                 self.stopped_by = None
-                self.job_slots, self.job_used, self.job_percent = {}, [], 0
+                self.job_slots, self.job_used, self.job_span, self.job_percent = {}, [], {}, 0
 
     def _track_job(self):
         """Pendant une impression : bobines au début et à la fin, emplacements utilisés, avancement."""
         d = self.data
+        try:
+            percent = int(d.get("mc_percent", 0) or 0)
+        except (TypeError, ValueError):
+            percent = 0
         for spool in ams_spools(d):
             slot = spool["slot"]
             snap = {k: v for k, v in spool.items() if k != "active"}
             if slot not in self.job_slots or self.job_slots[slot].get("uuid") != snap.get("uuid"):
                 self.job_slots[slot] = dict(snap)   # nouvelle bobine dans cet emplacement : nouveau départ
             self.job_slots[slot]["end"] = snap
-            if spool["active"] and d.get("gcode_state") == "RUNNING" and slot not in self.job_used:
-                self.job_used.append(slot)
-        try:
-            self.job_percent = max(self.job_percent, int(d.get("mc_percent", 0) or 0))
-        except (TypeError, ValueError):
-            pass
+            if spool["active"] and d.get("gcode_state") == "RUNNING":
+                if slot not in self.job_used:
+                    self.job_used.append(slot)
+                span = self.job_span.setdefault(slot, [percent, percent])
+                span[1] = max(span[1], percent)
+        self.job_percent = max(self.job_percent, percent)
 
     def _event(self, state: str, wall: float) -> dict:
         d = self.data
@@ -242,7 +247,8 @@ class PrinterState:
             "file": clean_job_name(d),
             "started": started, "ended": wall, "error": error,
             **({"stopped_by": self.stopped_by} if self.stopped_by and state != "FINISH" else {}),
-            "job": {"slots": {k: dict(v) for k, v in self.job_slots.items()}, "used": list(self.job_used)},
+            "job": {"slots": {k: dict(v) for k, v in self.job_slots.items()}, "used": list(self.job_used),
+                    "span": {k: list(v) for k, v in self.job_span.items()}},
             "percent": 100 if state == "FINISH" else self.job_percent,
             "gcode_file": d.get("gcode_file") or "", "subtask": d.get("subtask_name") or "",
         }
@@ -530,7 +536,12 @@ def filament_usage(job: dict, file_usage: list[dict], ratio: float) -> list[dict
     """Bobines utilisées par une impression et grammes consommés.
     job : {"slots": {emplacement: {bobine au début, "end": bobine à la fin}}, "used": [emplacements actifs]}
     Priorité : fichier de l'impression (au prorata de l'avancement) ; sinon baisse du % des bobines RFID."""
-    slots, used = job.get("slots") or {}, list(job.get("used") or [])
+    slots, used, span = job.get("slots") or {}, list(job.get("used") or []), job.get("span") or {}
+    # Emplacement sélectionné un instant seulement (au démarrage, l'AMS a encore l'ancienne bobine
+    # avant de charger la bonne) : écarté dès qu'un autre emplacement a réellement servi
+    progressed = lambda sl: (span.get(sl, [0, 0])[1] - span.get(sl, [0, 0])[0]) >= 1
+    if any(progressed(sl) for sl in used):
+        used = [sl for sl in used if progressed(sl)]
     entries = []
     for slot in used:
         start = slots.get(slot) or {}
@@ -552,8 +563,15 @@ def filament_usage(job: dict, file_usage: list[dict], ratio: float) -> list[dict
         remaining.remove(pick[0])
         return pick[0]
 
-    for e in entries:
-        f = take(e)
+    pairs = [(e, take(e)) for e in entries]
+    # Un seul filament du fichier et une seule bobine restants (couleur différente) : ce sont les mêmes
+    left = [k for k, (_, f) in enumerate(pairs) if f is None]
+    if len(remaining) == 1 and len(left) == 1:
+        pairs[left[0]] = (pairs[left[0]][0], remaining.pop())
+    if file_usage:   # le fichier fait foi : une bobine qu'il ne mentionne pas n'a pas servi
+        pairs = [(e, f) for e, f in pairs if f is not None]
+    entries = []
+    for e, f in pairs:
         if f:
             e["used_g"] = round(f["used_g"] * ratio, 1)
             e["used_m"] = round(f["used_m"] * ratio, 2)
@@ -562,6 +580,7 @@ def filament_usage(job: dict, file_usage: list[dict], ratio: float) -> list[dict
                 and e["remain_start"] >= e["remain_end"]:
             e["used_g"] = round((e["remain_start"] - e["remain_end"]) * e["weight"] / 100, 1)
             e["source"] = "ams"
+        entries.append(e)
     # Filaments du fichier sans bobine reconnue (support externe non signalé, bobine retirée…)
     for f in remaining:
         entries.append({"slot": None, "type": f["type"], "brand": None, "color": f["color"], "uuid": None,
@@ -571,10 +590,34 @@ def filament_usage(job: dict, file_usage: list[dict], ratio: float) -> list[dict
     return entries
 
 
+# Couleur d'une bobine (RRGGBB) → nom usuel (même table que services/filamentStock.ts)
+COLOR_NAMES = [
+    ("noir", 0, 0, 0), ("blanc", 255, 255, 255), ("gris", 128, 128, 128), ("gris", 190, 190, 190),
+    ("rouge", 200, 30, 30), ("rouge", 255, 0, 0), ("orange", 255, 120, 20), ("jaune", 245, 225, 40),
+    ("vert", 0, 170, 70), ("vert", 60, 120, 40), ("bleu", 10, 50, 170), ("bleu", 40, 120, 220),
+    ("cyan", 0, 180, 210), ("violet", 110, 60, 180), ("rose", 245, 100, 150), ("rose", 250, 190, 205),
+    ("marron", 120, 80, 50), ("beige", 230, 210, 180), ("or", 210, 170, 70), ("argent", 170, 175, 180),
+]
+
+
+def color_name(hex_color: str | None) -> str | None:
+    if not hex_color or not re.fullmatch(r"[0-9A-Fa-f]{6}", hex_color):
+        return None
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (0, 2, 4))
+    return min(COLOR_NAMES, key=lambda c: (r - c[1]) ** 2 + (g - c[2]) ** 2 + (b - c[3]) ** 2)[0]
+
+
+def spool_label(e: dict) -> str:
+    """« PLA Basic bleu (A2) » : matière, couleur, emplacement de l'AMS."""
+    parts = [e.get("brand") or e.get("type") or "Filament", color_name(e.get("color"))]
+    label = " ".join(x for x in parts if x)
+    return f"{label} ({e['slot']})" if e.get("slot") else label
+
+
 def format_filaments(entries: list[dict]) -> str | None:
     parts = []
     for e in entries:
-        what = " ".join(x for x in (e.get("brand") or e.get("type"), f"[{e['slot']}]" if e.get("slot") else None) if x)
+        what = spool_label(e)
         grams = f"{e['used_g']:.1f} g".replace(".", ",") if e.get("used_g") is not None else "quantité à saisir"
         approx = "≈ " if e.get("source") == "ams" else ""
         parts.append(f"{what} : {approx}{grams}")
@@ -852,9 +895,10 @@ def filament_columns(entries: list[dict] | None) -> dict:
     grams = [e.get("used_g") for e in entries]
     if all(g is not None for g in grams):
         out["filament_g"] = round(sum(grams), 1)
-    kinds = list(dict.fromkeys(e["type"] for e in entries if e.get("type")))
+    kinds = list(dict.fromkeys(" ".join(x for x in (e.get("type"), color_name(e.get("color"))) if x)
+                               for e in entries if e.get("type")))
     if kinds:
-        out["material"] = " + ".join(kinds)[:80]
+        out["material"] = " + ".join(kinds)[:80]   # « PLA bleu », « PLA rouge + PETG blanc »
     return out
 
 
