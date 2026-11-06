@@ -9,7 +9,8 @@ import { createHistoryEntry, getOpenedCount } from './stockUtils';
 export const DEFAULT_SPOOL_G = 1000;
 const MAX_RFID_PER_ITEM = 40;
 
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// Minuscules sans accents ; « PLA-CF », « PLA_CF » → « pla cf »
+const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[-_/]+/g, ' ');
 const FILAMENT_WORDS = /\b(filament|bobine|pla|petg|abs|asa|tpu|pva|hips|pa|pc|pet|pla\+|nylon)\b/;
 
 export const spoolWeight = (item: InventoryItem) => item.spoolNetWeightG && item.spoolNetWeightG > 0 ? item.spoolNetWeightG : DEFAULT_SPOOL_G;
@@ -48,31 +49,69 @@ export const colorName = (hex: string | null): string | null => {
 
 const hasWord = (text: string, word: string) => new RegExp(`(^|[^a-z0-9])${word.replace(/[+]/g, '\\+')}([^a-z0-9]|$)`).test(text);
 
-/** Article de l'inventaire le plus probable pour une bobine utilisée (RFID reconnue, sinon matière + couleur) */
-export const suggestItem = (use: Pick<FilamentUse, 'type' | 'brand' | 'color' | 'uuid'>, items: InventoryItem[]): InventoryItem | null => {
-  const filaments = items.filter(isFilamentItem);
-  if (use.uuid) {
-    const known = filaments.find(i => i.rfidSpools?.includes(use.uuid!));
-    if (known) return known;
-  }
+type SpoolInfo = Pick<FilamentUse, 'type' | 'brand' | 'color' | 'uuid'>;
+
+/** Pertinence d'un article pour une bobine : -1 si autre matière (jamais un PETG à la place d'un PLA) */
+export const scoreItem = (use: SpoolInfo, item: InventoryItem): number => {
+  if (use.uuid && item.rfidSpools?.includes(use.uuid)) return 1000;   // bobine RFID déjà reconnue
   const type = use.type ? norm(use.type) : null;
-  const color = colorName(use.color);
-  const brandWords = norm(use.brand ?? '').split(/\s+/).filter(w => w.length > 2 && w !== type);
-  let best: InventoryItem | null = null, bestScore = 0;
-  for (const item of filaments) {
-    const text = norm(`${item.name} ${item.brand ?? ''} ${item.color ?? ''} ${item.description ?? ''}`);
-    let score = 0;
-    if (type) {
-      if (!hasWord(text, type)) continue;          // jamais un PETG à la place d'un PLA
-      score += 40;
-    }
-    if (color && SYNONYMS[color].some(w => hasWord(text, w))) score += 30;
-    score += brandWords.filter(w => hasWord(text, w)).length * 10;
-    if (use.uuid && hasWord(text, 'bambu')) score += 5;
-    if (item.quantity > 0) score += 1;
-    if (score > bestScore) { best = item; bestScore = score; }
+  const text = norm(`${item.name} ${item.brand ?? ''} ${item.color ?? ''} ${item.description ?? ''}`);
+  let score = 0;
+  if (type) {
+    if (!hasWord(text, type)) return -1;
+    // Variante chargée ou de support (« PLA-CF », « PETG-HF », « PLA-S ») : autre matière que « PLA » / « PETG »
+    const variant = text.match(new RegExp(`(?:^|[^a-z0-9])${type.replace(/[+]/g, '\\+')} (cf|gf|hf|s)(?:[^a-z0-9]|$)`));
+    if (variant && !hasWord(text.replace(variant[0], ' '), type)) return -1;
+    score += 40;
   }
-  return bestScore >= (type ? 40 : 30) ? best : null;
+  const color = colorName(use.color);
+  if (color && SYNONYMS[color].some(w => hasWord(text, w))) score += 30;
+  score += norm(use.brand ?? '').split(/\s+/).filter(w => w.length > 2 && w !== type && hasWord(text, w)).length * 10;
+  if (use.uuid && hasWord(text, 'bambu')) score += 5;
+  if (item.quantity > 0) score += 1;
+  return score;
+};
+
+/** Articles de filament de la même matière, du plus probable au moins probable */
+export const rankItems = (use: SpoolInfo, items: InventoryItem[]): InventoryItem[] =>
+  items.filter(isFilamentItem)
+    .map(item => ({ item, score: scoreItem(use, item) }))
+    .filter(x => x.score >= 0)
+    .sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name, 'fr'))
+    .map(x => x.item);
+
+/** Article de l'inventaire le plus probable pour une bobine utilisée (RFID reconnue, sinon matière + couleur) */
+export const suggestItem = (use: SpoolInfo, items: InventoryItem[]): InventoryItem | null => {
+  const [best] = rankItems(use, items);
+  if (!best) return null;
+  return scoreItem(use, best) >= (use.type ? 40 : 30) ? best : null;
+};
+
+// Pastille de couleur d'un article, d'après son champ couleur ou son nom (« Rouge », « PLA noir mat »…)
+const SWATCHES: Array<[string[], string]> = [
+  [['transparent', 'translucide', 'naturel', 'natural', 'clear'], 'F1F5F9'],
+  [['argent', 'silver'], 'B4B9BE'], [['or', 'gold', 'dore'], 'D4AF37'], [['beige', 'sable', 'ivoire'], 'E6D2B4'],
+  [['cyan', 'turquoise'], '00B4D2'], [['rose', 'pink', 'magenta'], 'F56496'], [['marron', 'brown', 'brun', 'bois'], '7D5032'],
+  [['violet', 'purple', 'mauve'], '6E3CB4'], [['orange'], 'FF6A13'], [['jaune', 'yellow'], 'F4D03F'],
+  [['vert', 'green'], '00AE42'], [['rouge', 'red', 'bordeaux'], 'C12E1F'], [['bleu', 'blue', 'marine'], '0A50C8'],
+  [['gris', 'grey', 'gray'], '8E9089'], [['noir', 'black'], '1A1A1A'], [['blanc', 'white'], 'FFFFFF'],
+];
+export const itemSwatch = (item: Pick<InventoryItem, 'name' | 'color'>): string | null => {
+  for (const text of [item.color ?? '', item.name]) {
+    const t = norm(text);
+    const hex = t.match(/#?([0-9a-f]{6})\b/)?.[1];
+    if (hex) return hex.toUpperCase();
+    const found = SWATCHES.find(([ws]) => ws.some(w => hasWord(t, w)));
+    if (found) return found[1];
+  }
+  return null;
+};
+
+/** Résumé court du stock d'un article : « 3 bobines · 1 entamée à 62 % » */
+export const shortStock = (s: StockLevelSnapshot) => {
+  const k = Math.min(s.quantity, s.openedQuantity ?? (s.isOpened ? 1 : 0));
+  const base = s.quantity === 0 ? 'épuisé' : `${s.quantity} bobine${s.quantity > 1 ? 's' : ''}`;
+  return k > 0 ? `${base} · ${k > 1 ? `${k} entamées` : '1 entamée'}${s.openedLevel !== undefined ? ` à ${s.openedLevel} %` : ''}` : base;
 };
 
 /** Bobines à déduire d'une impression : celles mesurées par le pont, sinon la saisie de la fiche */

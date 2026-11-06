@@ -548,7 +548,7 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
                       <th className="px-6 py-3">Fin</th>
                       <th className="px-6 py-3">Imprimante</th>
                       <th className="px-6 py-3">Pièce</th>
-                      <th className="px-6 py-3">Projet</th>
+                      <th className="px-6 py-3 min-w-[260px]">Projet</th>
                       <th className="px-6 py-3">Durée</th>
                       <th className="px-6 py-3">Résultat</th>
                       <th className="px-6 py-3">Réservation</th>
@@ -570,8 +570,8 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
                             )}
                           </span>
                         </td>
-                        <td className="px-6 py-3 max-w-[200px]">
-                          {j.project ? <div className="truncate text-slate-800" title={j.project}>{j.project}</div> : <span className="text-slate-300">—</span>}
+                        <td className="px-6 py-3 min-w-[260px] max-w-[420px]">
+                          {j.project ? <div className="line-clamp-2 text-slate-800" title={j.project}>{j.project}</div> : <span className="text-slate-300">—</span>}
                           {j.class_name && <div className="text-xs text-slate-400 flex items-center gap-1"><GraduationCap className="w-3 h-3" />{j.class_name}</div>}
                         </td>
                         <td className="px-6 py-3 text-slate-500 whitespace-nowrap">{duration(j) || '—'}</td>

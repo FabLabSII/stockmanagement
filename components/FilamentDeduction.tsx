@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
-import { PackageMinus, Loader2, CheckCircle2, AlertTriangle, Undo2, ArrowRight } from 'lucide-react';
-import { FilamentUse, InventoryItem, PrintJob, TeamMember } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { PackageMinus, Loader2, CheckCircle2, AlertTriangle, Undo2, ArrowRight, Bell, Ban, X } from 'lucide-react';
+import { FilamentUse, InventoryItem, PrintJob, StockDeduction, TeamMember } from '../types';
 import { PrintArchive } from '../services/printerStatus';
-import { deductionCandidates, describeStock, isFilamentItem, planDeduction, planRevert, suggestItem } from '../services/filamentStock';
+import { deductionCandidates, describeStock, itemSwatch, planDeduction, planRevert, suggestItem } from '../services/filamentStock';
 import { SpoolDot } from './SpoolBadges';
+import FilamentItemPicker from './FilamentItemPicker';
 import ConfirmModal from './ConfirmModal';
 
 // Fiche d'une impression : retrait du filament consommé du stock, validé d'un clic
@@ -24,17 +25,94 @@ const fmtG = (g: number) => `${g.toLocaleString('fr-FR', { maximumFractionDigits
 const fmtDate = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const spoolLabel = (u: FilamentUse) => [u.brand || u.type || 'Filament', u.slot].filter(Boolean).join(' · ');
 
+const RESULT_LABEL: Record<PrintJob['result'], string> = { finished: 'terminée', failed: 'échouée', cancelled: 'annulée' };
+
+// Fenêtre de confirmation : tout ce qui va changer dans le stock, avant validation
+const DeductionConfirm: React.FC<{
+  job: PrintJob; deduction: StockDeduction; items: InventoryItem[]; skipped: FilamentUse[];
+  missing: Array<{ name: string; grams: number }>; onConfirm: () => void; onClose: () => void;
+}> = ({ job, deduction, items, skipped, missing, onConfirm, onClose }) => {
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    confirmRef.current?.focus();
+    // Échap ferme cette fenêtre seulement (pas la fiche de l'impression en dessous)
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  const total = deduction.lines.reduce((sum, l) => sum + l.grams, 0);
+  return (
+    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-labelledby="ded-title" onClick={e => e.stopPropagation()}
+        className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="p-5 border-b border-slate-100 flex items-start justify-between gap-3">
+          <div>
+            <h3 id="ded-title" className="font-bold text-slate-800 flex items-center gap-2"><PackageMinus className="w-5 h-5 text-indigo-600" /> Confirmer la déduction du stock</h3>
+            <p className="text-xs text-slate-500 mt-1">
+              Impression « {job.job_name || 'sans nom'} » — {job.printer_name}, {RESULT_LABEL[job.result]} le {fmtDate(job.ended_at)}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg" aria-label="Fermer"><X className="w-5 h-5" /></button>
+        </div>
+        <div className="p-5 space-y-3 overflow-y-auto">
+          <ul className="space-y-3">
+            {deduction.lines.map((l, i) => {
+              const item = items.find(it => it.id === l.item_id);
+              const emptied = l.before.quantity - l.after.quantity;
+              const crossesMin = item && l.before.quantity > item.minQuantity && l.after.quantity <= item.minQuantity;
+              return (
+                <li key={i} className="p-3 rounded-xl border border-slate-200 space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <SpoolDot color={item ? itemSwatch(item) : null} className="w-4 h-4" />
+                    <span className="flex-1 min-w-0 font-medium text-slate-800 truncate">{l.item_name}</span>
+                    <span className="font-bold text-slate-900 tabular-nums">− {fmtG(l.grams)}</span>
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    {describeStock(l.before)} <ArrowRight className="inline w-3 h-3" /> <span className="font-semibold">{describeStock(l.after)}</span>
+                  </p>
+                  {l.slot && <p className="text-[11px] text-slate-400">Bobine {l.slot}{l.uuid ? ' (RFID)' : ''}</p>}
+                  {emptied > 0 && <p className="text-[11px] text-amber-700">{emptied} bobine{emptied > 1 ? 's' : ''} terminée{emptied > 1 ? 's' : ''} : retirée{emptied > 1 ? 's' : ''} du stock.</p>}
+                  {l.linked && <p className="text-[11px] text-slate-500">Cette bobine RFID sera reconnue comme « {l.item_name} » aux prochaines impressions.</p>}
+                  {crossesMin && <p className="text-[11px] text-amber-700 flex items-center gap-1"><Bell className="w-3 h-3" /> Passage sous le seuil d'alerte ({item!.minQuantity}) : une alerte « stock faible » sera envoyée.</p>}
+                </li>
+              );
+            })}
+          </ul>
+          {skipped.map((u, i) => (
+            <p key={i} className="text-xs text-slate-500 flex items-center gap-1.5"><Ban className="w-3.5 h-3.5" />
+              {[u.brand || u.type || 'Filament', u.slot].filter(Boolean).join(' · ')} : non déduite.</p>
+          ))}
+          {missing.map(m => (
+            <p key={m.name} className="text-xs text-rose-600 flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+              Stock insuffisant : {fmtG(m.grams)} de plus que le stock de {m.name}.</p>
+          ))}
+          <p className="text-[11px] text-slate-400">Par {deduction.by}. La déduction pourra être annulée depuis la fiche de l'impression.</p>
+        </div>
+        <div className="bg-slate-50 px-5 py-4 flex justify-end gap-2 border-t border-slate-100">
+          <button type="button" onClick={onClose}
+            className="px-4 py-2 text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 font-medium text-sm">Annuler</button>
+          <button type="button" ref={confirmRef} onClick={onConfirm}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-sm">
+            <PackageMinus className="w-4 h-4" /> Déduire {fmtG(total)}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const FilamentDeduction: React.FC<FilamentDeductionProps> = ({ job, items, currentUser, archive, onApplyItems }) => {
   const canManage = currentUser.canManageStock || currentUser.role === 'Admin';
   const candidates = useMemo(() => deductionCandidates(job), [job]);
-  const filamentItems = useMemo(() => items.filter(isFilamentItem).sort((a, b) => a.name.localeCompare(b.name, 'fr')), [items]);
-  const otherItems = useMemo(() => items.filter(i => !isFilamentItem(i)).sort((a, b) => a.name.localeCompare(b.name, 'fr')), [items]);
   const [lines, setLines] = useState<Line[]>(() => candidates.map(use => ({
     use, itemId: suggestItem(use, items)?.id ?? '', grams: use.used_g != null ? String(use.used_g).replace('.', ',') : '',
   })));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirmRevert, setConfirmRevert] = useState(false);
+  const [confirmDeduct, setConfirmDeduct] = useState(false);
 
   const valid = lines.filter(l => l.itemId && parseGrams(l.grams) > 0);
   const plan = useMemo(() => planDeduction(job, valid.map(l => ({ use: l.use, itemId: l.itemId, grams: parseGrams(l.grams) })), items, currentUser.name),
@@ -133,23 +211,10 @@ const FilamentDeduction: React.FC<FilamentDeductionProps> = ({ job, items, curre
                 <SpoolDot color={l.use.color} /> <span className="font-medium">{spoolLabel(l.use)}</span>
                 {l.use.uuid && <span className="text-[10px] text-slate-400">RFID</span>}
               </p>
-              <div className="grid grid-cols-[1fr_auto] gap-2">
-                <select aria-label={`Article de l'inventaire pour ${spoolLabel(l.use)}`} value={l.itemId}
-                  onChange={e => set({ itemId: e.target.value })}
-                  className="min-w-0 px-2 py-1.5 border border-slate-200 rounded-lg text-sm bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
-                  <option value="">— Ne pas déduire —</option>
-                  {filamentItems.length > 0 && (
-                    <optgroup label="Filaments">
-                      {filamentItems.map(it => <option key={it.id} value={it.id}>{it.name}{it.color ? ` (${it.color})` : ''} — {describeStock(it)}</option>)}
-                    </optgroup>
-                  )}
-                  {otherItems.length > 0 && (
-                    <optgroup label="Autres articles">
-                      {otherItems.map(it => <option key={it.id} value={it.id}>{it.name}</option>)}
-                    </optgroup>
-                  )}
-                </select>
-                <div className="flex items-center gap-1">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                <FilamentItemPicker use={l.use} items={items} value={l.itemId} onChange={id => set({ itemId: id })}
+                  label={`Article de l'inventaire pour ${spoolLabel(l.use)}`} />
+                <div className="flex items-center gap-1 self-start">
                   <input aria-label={`Grammes pour ${spoolLabel(l.use)}`} inputMode="decimal" value={l.grams}
                     onChange={e => set({ grams: e.target.value })} placeholder="0"
                     className="w-20 px-2 py-1.5 border border-slate-200 rounded-lg text-sm text-right focus:ring-2 focus:ring-indigo-500 outline-none" />
@@ -172,12 +237,17 @@ const FilamentDeduction: React.FC<FilamentDeductionProps> = ({ job, items, curre
         <p key={m.name} className="text-[11px] text-rose-600 flex items-start gap-1"><AlertTriangle className="w-3 h-3 shrink-0 mt-px" />
           Stock insuffisant : {fmtG(m.grams)} de plus que le stock de {m.name}. Vérifiez l'article ou mettez son stock à jour.</p>
       ))}
-      <button type="button" disabled={busy || !plan.deduction.lines.length} onClick={deduct}
+      <button type="button" disabled={busy || !plan.deduction.lines.length} onClick={() => setConfirmDeduct(true)}
         className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-sm disabled:opacity-40">
         {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <PackageMinus className="w-4 h-4" />}
         Déduire {plan.deduction.lines.length ? fmtG(plan.deduction.lines.reduce((s, l) => s + l.grams, 0)) : ''} du stock
       </button>
       {feedback}
+      {confirmDeduct && (
+        <DeductionConfirm job={job} deduction={plan.deduction} items={items} missing={plan.missing}
+          skipped={lines.filter(l => !(l.itemId && parseGrams(l.grams) > 0)).map(l => l.use)}
+          onConfirm={() => { setConfirmDeduct(false); deduct(); }} onClose={() => setConfirmDeduct(false)} />
+      )}
     </div>
   );
 };

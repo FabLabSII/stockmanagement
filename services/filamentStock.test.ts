@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { Category, FilamentUse, InventoryItem, PrintJob, StockMovementType } from '../types';
 import {
-  colorName, consumeFilament, deductionCandidates, describeStock, isFilamentItem, needsDeduction,
-  planDeduction, planRevert, restoreFilament, suggestItem,
+  colorName, consumeFilament, deductionCandidates, describeStock, isFilamentItem, itemSwatch, needsDeduction,
+  planDeduction, planRevert, rankItems, restoreFilament, shortStock, suggestItem,
 } from './filamentStock';
 
 const NOW = new Date('2026-11-06T10:00:00Z');
@@ -176,5 +176,40 @@ describe('Déduction d\'une impression', () => {
   it('texte de l\'état du stock', () => {
     expect(describeStock({ quantity: 3, openedQuantity: 1, openedLevel: 62 })).toBe('3 bobines dont 1 entamée à 62 %');
     expect(describeStock({ quantity: 1 })).toBe('1 bobine');
+  });
+});
+
+describe('Sélecteur d\'article', () => {
+  const items = [
+    item(),
+    item({ id: 'pla-noir', name: 'Filament PLA Noir mat', color: '' }),
+    item({ id: 'pla-bleu', name: 'Filament PLA', color: 'Bleu marine', quantity: 0 }),
+    item({ id: 'placf', name: 'Filament PLA-CF Noir', color: 'Noir' }),
+    item({ id: 'petg', name: 'Filament PETG Rouge', color: 'Rouge' }),
+    item({ id: 'vis', name: 'Vis M3', category: Category.TOOLS, description: '' }),
+  ];
+
+  it('couleur d\'un article : champ couleur, sinon nom', () => {
+    expect(itemSwatch(items[0])).toBe('C12E1F');
+    expect(itemSwatch(items[1])).toBe('1A1A1A');
+    expect(itemSwatch(items[2])).toBe('0A50C8');
+    expect(itemSwatch({ name: 'PLA', color: '#12ab34' })).toBe('12AB34');
+    expect(itemSwatch({ name: 'Filament PLA', color: '' })).toBeNull();
+  });
+
+  it('même matière seulement, la plus probable en tête', () => {
+    expect(rankItems(use(), items).map(i => i.id)).toEqual(['pla-rouge', 'pla-noir', 'pla-bleu']);
+    expect(rankItems(use({ type: 'PETG', brand: null }), items).map(i => i.id)).toEqual(['petg']);
+  });
+
+  it('PLA-CF : le PLA-CF, pas le PLA simple', () => {
+    expect(rankItems(use({ type: 'PLA-CF', brand: null, color: '000000' }), items).map(i => i.id)).toEqual(['placf']);
+    expect(suggestItem(use({ type: 'PLA-CF', brand: null, color: '000000' }), items)?.id).toBe('placf');
+  });
+
+  it('résumé du stock', () => {
+    expect(shortStock({ quantity: 3, openedQuantity: 1, openedLevel: 62 })).toBe('3 bobines · 1 entamée à 62 %');
+    expect(shortStock({ quantity: 0 })).toBe('épuisé');
+    expect(shortStock({ quantity: 4, openedQuantity: 2, openedLevel: 40 })).toBe('4 bobines · 2 entamées à 40 %');
   });
 });
