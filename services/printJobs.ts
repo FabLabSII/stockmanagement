@@ -1,4 +1,5 @@
 import { PrintJob, PrintJobDetails, TeamMember, InventoryItem } from '../types';
+import { metaSearchText, modelTitle, objectsText } from './jobMeta';
 
 // Logique pure de l'archive des impressions (testée dans stockUtils.test.ts)
 
@@ -55,11 +56,11 @@ export const knownProjects = (jobs: PrintJob[], items: InventoryItem[] = []): st
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-/** Recherche dans la pièce, le projet, la classe, les élèves, la matière, les remarques et le réservant. */
+/** Recherche dans la pièce (nom, modèle, objets), le projet, la classe, les élèves, la matière, les remarques et le réservant. */
 export const matchesPrintSearch = (job: PrintJob, query: string) => {
   const q = norm(query.trim());
   if (!q) return true;
-  const hay = norm([job.job_name, job.launched_by, job.project, job.class_name, job.makers, job.material, job.notes, job.reserved_by, job.printer_name]
+  const hay = norm([job.job_name, metaSearchText(job.job_meta), job.launched_by, job.project, job.class_name, job.makers, job.material, job.notes, job.reserved_by, job.printer_name]
     .filter(Boolean).join(' '));
   return q.split(/\s+/).every(w => hay.includes(w));
 };
@@ -91,6 +92,10 @@ export const forwardContent = (job: PrintJob, by: string, note = '') => {
   const fmt = (iso: string) => new Date(iso).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const lines = [`Imprimante : ${job.printer_name}`];
   if (job.job_name) lines.push(`Pièce : ${job.job_name}`);
+  const title = modelTitle(job.job_name, job.job_meta);
+  if (title) lines.push(`Modèle : ${title}`);
+  const objects = objectsText(job.job_meta);
+  if (objects) lines.push(`Objets : ${objects}`);
   if (job.started_at) {
     const min = Math.max(0, Math.round((new Date(job.ended_at).getTime() - new Date(job.started_at).getTime()) / 60000));
     lines.push(`Début : ${fmt(job.started_at)}`, `Fin : ${fmt(job.ended_at)}`, `Durée : ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`);

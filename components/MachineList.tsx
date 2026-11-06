@@ -13,6 +13,8 @@ import PrinterControls from './PrinterControls';
 import { matchPrinter } from '../services/printerMatch';
 import { reorderMachines, sortMachines } from '../services/machineOrder';
 import type { CommandOutcome, PrinterCommand } from '../services/printerStatus';
+import { PieceThumb } from './PieceThumb';
+import { objectsText, useThumbnailUrls } from '../services/jobMeta';
 
 const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
   IDLE:    { label: 'Libre',         dot: 'bg-emerald-400',              text: 'text-emerald-600' },
@@ -42,7 +44,11 @@ interface MachineListProps {
   onPrinterCommand?: (serial: string, command: PrinterCommand) => Promise<CommandOutcome>;
   /** Glisser-déposer : enregistre les fiches dont le rang a changé */
   onReorderMachines?: (changed: Machine[]) => void;
+  /** Liens des vignettes des pièces en cours d'impression */
+  thumbnailUrls?: (paths: string[]) => Promise<Record<string, string>>;
 }
+
+const PRINTING = ['RUNNING', 'PAUSED', 'PREPARE'];
 
 // Carte déplaçable : la poignée (en haut, au centre) déclenche le glisser-déposer ; le reste de la carte
 // garde ses boutons. Au clavier : Tab jusqu'à la poignée, Espace, flèches, Espace.
@@ -83,7 +89,7 @@ const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
 };
 
 const MachineList: React.FC<MachineListProps> = ({
-  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, onShowQR, currentUser, printerStatuses = [], onSetAccessCode, onPrinterCommand, onReorderMachines
+  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, onShowQR, currentUser, printerStatuses = [], onSetAccessCode, onPrinterCommand, onReorderMachines, thumbnailUrls
 }) => {
   const [codePrinter, setCodePrinter] = useState<PrinterStatus | null>(null);
   const canSetCode = currentUser.role === 'Admin' && !!onSetAccessCode;
@@ -96,6 +102,7 @@ const MachineList: React.FC<MachineListProps> = ({
   });
 
   const orderedMachines = useMemo(() => sortMachines(machines), [machines]);
+  const thumbs = useThumbnailUrls(thumbnailUrls, printerStatuses.map(p => (PRINTING.includes(p.state) ? p.job_meta?.thumb : null)));
   const filteredMachines = orderedMachines.filter(m =>
     m.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     m.model.toLowerCase().includes(searchTerm.toLowerCase())
@@ -281,7 +288,7 @@ const MachineList: React.FC<MachineListProps> = ({
                       {cfg.label}
                       {ps.state === 'RUNNING' && ps.percent > 0 ? ` · ${ps.percent}%` : ''}
                       {ps.state === 'RUNNING' && ps.remaining_min > 0 ? ` · ~${ps.remaining_min} min` : ''}
-                      {ps.job_name && ['RUNNING', 'PAUSED', 'PREPARE'].includes(ps.state) ? ` · ${ps.job_name}` : ''}
+                      {ps.job_name && PRINTING.includes(ps.state) ? ` · ${ps.job_name}` : ''}
                     </span>
                     {canSetCode && (
                       <button type="button" onClick={() => setCodePrinter(ps)}
@@ -293,6 +300,12 @@ const MachineList: React.FC<MachineListProps> = ({
                       </button>
                     )}
                   </div>
+                  {ps.job_name && PRINTING.includes(ps.state) && (ps.job_meta?.thumb || objectsText(ps.job_meta)) && (
+                    <div className="mt-1.5 flex items-center gap-2">
+                      {ps.job_meta?.thumb && <PieceThumb url={thumbs[ps.job_meta.thumb]} meta={ps.job_meta} jobName={ps.job_name} size="sm" zoom />}
+                      {objectsText(ps.job_meta) && <p className="text-[10px] text-slate-500 line-clamp-2 min-w-0" title={`Objets : ${objectsText(ps.job_meta)}`}>{objectsText(ps.job_meta)}</p>}
+                    </div>
+                  )}
                   {onPrinterCommand && <PrinterControls printer={ps} onCommand={onPrinterCommand} size="xs" />}
                   </div>
                 );

@@ -166,10 +166,6 @@ class JobName(unittest.TestCase):
         self.assertIsNone(b.archive_row({**EVENT, "file": "", "started": None}, None)["reservation_id"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AccessCode(unittest.TestCase):
     def test_refus_puis_retour(self):
         p = printer()
@@ -517,14 +513,17 @@ class Consumption(unittest.TestCase):
         self.assertNotIn("filaments", b.archive_row({**EVENT}, None))
 
     def test_notifier_ne_bloque_jamais(self):
-        n = b.Notifier(None, env={})
-        n.printers = {"A1SERIAL": {"ip": "192.0.2.1", "code": "x"}}
-        b.fetch_file_usage, old = (lambda *a, **k: (_ for _ in ()).throw(OSError("refusé"))), b.fetch_file_usage
+        n = b.Notifier(FakeStorage(), env={})
+        n.files = b.JobFiles(None, {"A1SERIAL": {"ip": "192.0.2.1", "code": "x"}}, {})
+        b.fetch_job_file, old = (lambda *a, **k: (_ for _ in ()).throw(OSError("refusé"))), b.fetch_job_file
         try:
             e = run_job(ams_report(remain0=80), ams_report(remain0=77))
-            self.assertEqual(n.filaments(e)[0]["used_g"], 30.0)      # repli sur les bobines RFID
+            self.assertIsNone(n.job_file(e))
+            self.assertEqual(n.filaments(e, n.job_file(e))[0]["used_g"], 30.0)      # repli sur les bobines RFID
+            n.notify(e)
+            self.assertEqual(n.supabase.rows[0]["filament_g"], 30.0)                # archivée quand même
         finally:
-            b.fetch_file_usage = old
+            b.fetch_job_file = old
 
 
 class FilamentsColumn(unittest.TestCase):
@@ -620,3 +619,289 @@ class StartupSlot(unittest.TestCase):
                          ["rouge", "noir", "blanc", "bleu", "vert"])
         self.assertIsNone(b.color_name(None))
         self.assertEqual(b.spool_label({"type": "PLA", "brand": None, "color": "0A50C8", "slot": "A2"}), "PLA bleu (A2)")
+
+
+# ─── Fichier de l'impression : vignette, objets, titre ────────────────────────
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"vignette"
+
+
+def make_job_3mf(objects=(("roue.stl", "101"), ("roue.stl", "102"), ("axe", "103")), plate=1, extra=None,
+                 title="Support de téléphone", plate_name="Plateau A", thumbs=None):
+    """.3mf tranché au format Bambu Studio : slice_info, model_settings, 3dmodel (en-tête) et vignettes."""
+    objs = "".join(f'<object identify_id="{i}" name="{n}" skipped="false" />' for n, i in objects)
+    slice_info = (f'<config><header><header_item key="X-BBL-Client-Type" value="slicer"/></header>'
+                  f'<plate><metadata key="index" value="{plate}"/><metadata key="prediction" value="2950"/>'
+                  f'<metadata key="weight" value="11.83"/>{objs}'
+                  f'<filament id="1" tray_info_idx="GFA00" type="PLA" color="#FFFFFF" used_m="3.97" used_g="11.83" />'
+                  f'</plate></config>')
+    settings = (f'<config><object id="2"><metadata key="name" value="roue"/></object><plate>'
+                f'<metadata key="plater_id" value="{plate}"/><metadata key="plater_name" value="{plate_name}"/>'
+                f'<metadata key="thumbnail_file" value="Metadata/plate_{plate}.png"/></plate></config>')
+    model = ('<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" '
+             'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+             f'<metadata name="Application">BambuStudio-01.10</metadata><metadata name="Title">{title}</metadata>'
+             '<metadata name="Designer">Léa</metadata><resources><object id="1"><mesh>INVALIDE<</mesh></object>'
+             '</resources></model>')
+    buf = __import__("io").BytesIO()
+    with __import__("zipfile").ZipFile(buf, "w") as z:
+        z.writestr("Metadata/slice_info.config", slice_info)
+        z.writestr("Metadata/model_settings.config", settings)
+        z.writestr("3D/3dmodel.model", model)
+        for name, data in (thumbs if thumbs is not None else {f"Metadata/plate_{plate}.png": PNG}).items():
+            z.writestr(name, data)
+        for name, data in (extra or {}).items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+class JobFileContent(unittest.TestCase):
+    def test_objets_titre_plateau_vignette(self):
+        c = b.read_3mf(make_job_3mf(), None)
+        self.assertEqual(c["meta"], {"objects": [{"name": "roue", "count": 2}, {"name": "axe", "count": 1}],
+                                     "object_count": 3, "title": "Support de téléphone", "designer": "Léa",
+                                     "plate": 1, "plate_name": "Plateau A", "prediction_min": 49, "weight_g": 11.8})
+        self.assertEqual(c["thumb"], PNG)
+        self.assertEqual(c["object_ids"], {"101": "roue", "102": "roue", "103": "axe"})
+        self.assertEqual(c["filaments"][0]["used_g"], 11.83)
+
+    def test_vignette_du_bon_plateau(self):
+        blob = make_job_3mf(plate=3, thumbs={"Metadata/plate_1.png": PNG + b"1", "Metadata/plate_3.png": PNG + b"3"})
+        c = b.read_3mf(blob, 3)
+        self.assertEqual((c["thumb"], c["meta"]["plate"]), (PNG + b"3", 3))
+
+    def test_vignette_absente_ou_invalide(self):
+        self.assertIsNone(b.read_3mf(make_job_3mf(thumbs={}), None)["thumb"])
+        self.assertIsNone(b.read_3mf(make_job_3mf(thumbs={"Metadata/plate_1.png": b"GIF89a"}), None)["thumb"])
+        big = {"Metadata/plate_1.png": PNG + b"0" * b.THUMB_MAX_BYTES, "Metadata/plate_1_small.png": PNG + b"s"}
+        self.assertEqual(b.read_3mf(make_job_3mf(thumbs=big), None)["thumb"], PNG + b"s")   # trop lourde : la petite
+
+    def test_objets_ecartes_et_noms_nettoyes(self):
+        xml = ('<config><plate><metadata key="index" value="1"/>'
+               '<object identify_id="1" name="Engrenage.STL" skipped="false"/>'
+               '<object identify_id="2" name="test.stl" skipped="true"/>'
+               '<object identify_id="3" name="" skipped="false"/></plate></config>').encode()
+        p = b.parse_plate(xml)
+        self.assertEqual(p["objects"], [{"name": "Engrenage", "count": 1}, {"name": "Objet", "count": 1}])
+        self.assertEqual(p["object_count"], 2)
+
+    def test_fichier_minimal(self):
+        c = b.read_3mf(make_3mf([("PLA", "C12E1F", "12.46", "4.18")]), None)   # autre trancheur : slice_info seul
+        self.assertEqual((c["meta"], c["thumb"], c["filaments"][0]["used_g"]), ({"plate": 1}, None, 12.46))
+
+    def test_fichiers_facultatifs_illisibles(self):
+        blob = make_job_3mf(extra={})
+        import io, zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(blob)) as src, zipfile.ZipFile(buf, "w") as dst:
+            for n in src.namelist():
+                dst.writestr(n, b"<config><plate" if n == "Metadata/model_settings.config" else
+                             b"<model><metadata" if n == "3D/3dmodel.model" else src.read(n))
+        c = b.read_3mf(buf.getvalue(), None)
+        self.assertEqual((c["meta"]["objects"][0]["name"], c["thumb"]), ("roue", PNG))
+        self.assertNotIn("title", c["meta"])
+
+    def test_objets_annules_pendant_l_impression(self):
+        c = b.read_3mf(make_job_3mf(), None)
+        meta = b.with_skipped(c["meta"], c["object_ids"], ["102"])
+        self.assertEqual(meta["objects"][0], {"name": "roue", "count": 2, "skipped": 1})
+        self.assertEqual(b.format_objects(meta), "Objets : roue ×2 (1 annulé) · axe")
+        self.assertIs(b.with_skipped(c["meta"], c["object_ids"], []), c["meta"])
+
+    def test_objets_au_dela_de_la_limite(self):
+        meta = {"objects": [{"name": "a", "count": 1}], "object_count": 4}
+        self.assertEqual(b.format_objects(meta), "Objets : a · + 3 autres")
+        self.assertIsNone(b.format_objects({}))
+
+
+def running(p, wall=T0, **report):
+    p.merge({"gcode_state": "RUNNING", "subtask_name": "roue", "gcode_file": "/cache/roue.gcode.3mf", **report}, 1, wall=wall)
+
+
+class JobFileTracking(unittest.TestCase):
+    def test_cle_stable_grace_a_l_heure_de_debut(self):
+        p = printer()
+        running(p, gcode_start_time="1762430000")
+        self.assertEqual(p.job_key, "A1SERIAL/1762430000")
+        q = printer()                                   # pont redémarré pendant l'impression
+        running(q, wall=T0 + 600, gcode_start_time="1762430000")
+        self.assertEqual(q.job_key, p.job_key)
+        r = printer()
+        running(r)                                      # heure de début inconnue : heure observée
+        self.assertEqual(r.job_key, f"A1SERIAL/{int(T0)}")
+
+    def test_essais_espaces_et_limites(self):
+        p = printer()
+        self.assertIsNone(p.file_request(0))            # aucune impression
+        running(p)
+        req = p.file_request(100)
+        self.assertEqual((req["key"], req["subtask"], req["last_try"]), (p.job_key, "roue", False))
+        self.assertIsNone(p.file_request(101))          # lecture en cours
+        p.file_result(req["key"], None)
+        self.assertIsNone(p.file_request(120))          # nouvel essai une minute plus tard
+        tries = 1
+        t = 100
+        while (r := p.file_request(t := t + b.FILE_RETRY_S)) is not None:
+            tries += 1
+            p.file_result(r["key"], None)
+            last = r
+        self.assertEqual((tries, last["last_try"]), (b.FILE_MAX_TRIES, True))
+
+    def test_publie_puis_conserve_comme_derniere_piece(self):
+        p = printer()
+        running(p)
+        req = p.file_request(100)
+        p.file_result(req["key"], {"thumb": "k.png", "objects": [{"name": "roue", "count": 2}]})
+        self.assertIsNone(p.file_request(1000))         # déjà lu
+        self.assertEqual(p.payload(1)["job_meta"]["thumb"], "k.png")
+        p.merge({"gcode_state": "FINISH"}, 2, wall=T0 + 60)
+        [e] = p.pop_events()
+        self.assertEqual((e["key"], e["meta"]["thumb"]), (req["key"], "k.png"))
+        self.assertEqual(p.payload(2)["job_meta"]["thumb"], "k.png")   # carte : dernière pièce imprimée
+        self.assertIsNone(p.payload(2 + b.STALE_S)["job_meta"])        # hors ligne : rien
+        p.merge({"gcode_state": "RUNNING", "subtask_name": "axe"}, 3, wall=T0 + 600)   # nouvelle impression
+        self.assertIsNone(p.payload(3)["job_meta"])
+        p.file_result(req["key"], {"thumb": "ancienne.png"})          # résultat tardif de l'ancienne : ignoré
+        self.assertIsNone(p.payload(3)["job_meta"])
+
+    def test_objets_annules_dans_l_evenement(self):
+        p = printer()
+        running(p)
+        p.merge({"s_obj": [102]}, 2, wall=T0 + 30)
+        p.merge({"gcode_state": "FINISH"}, 3, wall=T0 + 60)
+        self.assertEqual(p.pop_events()[0]["skipped_ids"], ["102"])
+
+
+class FakeStorage:
+    def __init__(self, ok=True): self.uploads, self.ok, self.rows = [], ok, []
+    def upload_thumbnail(self, path, png): self.uploads.append((path, png)); return self.ok
+    def archive_print(self, row): self.rows.append(row)
+    def select_data(self, table): return []
+
+
+class JobFilesReader(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.blob = make_job_3mf()
+        def fake(ip, code, gcode_file, subtask, ftp_factory=None, timeout=20):
+            self.calls.append(subtask)
+            return b.read_3mf(self.blob, None), "/cache/roue.gcode.3mf"
+        self.old, b.fetch_job_file = b.fetch_job_file, fake
+
+    def tearDown(self):
+        b.fetch_job_file = self.old
+
+    def files(self, storage=None):
+        p = printer()
+        running(p, gcode_start_time="1762430000")
+        storage = storage or FakeStorage()
+        return b.JobFiles(storage, {p.serial: {"ip": "ip", "code": "c"}}, {p.serial: p}), p, storage
+
+    def test_lu_une_fois_vignette_envoyee(self):
+        files, p, storage = self.files()
+        req = p.file_request(100)
+        r = files.get(p.serial, req["key"], req["gcode_file"], req["subtask"], p.name, when="start")
+        self.assertEqual(storage.uploads, [("A1SERIAL/1762430000.png", PNG)])
+        self.assertEqual(r["meta"]["thumb"], "A1SERIAL/1762430000.png")
+        self.assertEqual(p.payload(1)["job_meta"]["objects"][0], {"name": "roue", "count": 2})
+        files.get(p.serial, req["key"], "", "roue", p.name)                 # fin : depuis le cache
+        self.assertEqual((len(self.calls), len(storage.uploads)), (1, 1))
+
+    def test_vignette_refusee_par_le_stockage(self):
+        files, p, _ = self.files(FakeStorage(ok=False))
+        r = files.get(p.serial, p.job_key, "", "roue", p.name)
+        self.assertNotIn("thumb", r["meta"])
+        self.assertEqual(r["meta"]["title"], "Support de téléphone")      # le reste est publié quand même
+
+    def test_fichier_introuvable_puis_trouve(self):
+        files, p, _ = self.files()
+        found = self.blob
+        self.blob = None
+        b.fetch_job_file = lambda *a, **k: (self.calls.append("x"), (None, None))[1]
+        req = p.file_request(100)
+        self.assertIsNone(files.get(p.serial, req["key"], "", "roue", p.name, when="start"))
+        self.assertIsNone(p.payload(1)["job_meta"])
+        self.assertIsNotNone(p.file_request(100 + b.FILE_RETRY_S))          # nouvel essai autorisé
+        b.fetch_job_file = lambda *a, **k: (b.read_3mf(found, None), "/cache/roue.gcode.3mf")
+        self.assertEqual(files.get(p.serial, req["key"], "", "roue", p.name)["meta"]["plate"], 1)
+
+    def test_erreur_inattendue_ne_bloque_pas(self):
+        files, p, _ = self.files()
+        b.fetch_job_file = lambda *a, **k: (_ for _ in ()).throw(MemoryError("plus de mémoire"))
+        req = p.file_request(100)
+        self.assertIsNone(files.get(p.serial, req["key"], "", "roue", p.name, when="start"))
+        self.assertIsNotNone(p.file_request(100 + b.FILE_RETRY_S))          # pas resté « en cours »
+
+    def test_lectures_simultanees_un_seul_telechargement(self):
+        files, p, _ = self.files()
+        import threading, time as _t
+        def slow(*a, **k):
+            self.calls.append("lent"); _t.sleep(0.2)
+            return b.read_3mf(self.blob, None), "/cache/roue.gcode.3mf"
+        b.fetch_job_file = slow
+        out = []
+        th = [threading.Thread(target=lambda: out.append(files.get(p.serial, p.job_key, "", "roue", p.name))) for _ in range(3)]
+        [t.start() for t in th]
+        [t.join() for t in th]
+        self.assertEqual((len(self.calls), len(out)), (1, 3))
+        self.assertTrue(all(o is out[0] for o in out))
+
+    def test_fin_d_impression_archive_vignette_objets_et_mail(self):
+        files, p, storage = self.files()
+        p.merge({"s_obj": [103]}, 2, wall=T0 + 30)
+        p.merge({"gcode_state": "FINISH"}, 3, wall=T0 + 3600)
+        [e] = p.pop_events()
+        n = b.Notifier(storage, env={})
+        n.files = files
+        n.notify(e)                                                         # lu à la fin (pas lu au démarrage)
+        [row] = storage.rows
+        self.assertEqual(row["job_meta"]["thumb"], "A1SERIAL/1762430000.png")
+        self.assertEqual(row["job_meta"]["objects"][1], {"name": "axe", "count": 1, "skipped": 1})
+        self.assertEqual(row["filament_g"], 11.8)
+        details = b.format_event(e)["details"]
+        self.assertIn("Modèle : Support de téléphone", details)
+        self.assertIn("Objets : roue ×2 · axe (1 annulé)", details)
+        self.assertEqual(p.payload(4)["job_meta"]["thumb"], "A1SERIAL/1762430000.png")   # carte : dernière pièce
+
+    def test_sans_fichier_archive_quand_meme(self):
+        files, p, storage = self.files()
+        b.fetch_job_file = lambda *a, **k: (None, None)
+        p.merge({"gcode_state": "FINISH"}, 3, wall=T0 + 3600)
+        n = b.Notifier(storage, env={})
+        n.files = files
+        n.notify(p.pop_events()[0])
+        self.assertNotIn("job_meta", storage.rows[0])
+
+
+class ThumbnailStorage(unittest.TestCase):
+    class R:
+        def __init__(self, code, text=""): self.status_code, self.text, self.ok = code, text, code < 300
+        def raise_for_status(self): pass
+
+    def test_envoi_et_stockage_absent(self):
+        sb = b.Supabase("http://x", "k")
+        sent, replies = [], [self.R(200), self.R(400, '{"statusCode":"404","error":"Bucket not found"}')]
+        sb.session.post = lambda url, data, headers, timeout: (sent.append((url, headers)), replies.pop(0))[1]
+        self.assertTrue(sb.upload_thumbnail("S/1.png", PNG, now=0))
+        self.assertEqual(sent[0], ("http://x/storage/v1/object/print-thumbnails/S/1.png",
+                                   {"Content-Type": "image/png", "x-upsert": "true"}))
+        self.assertFalse(sb.upload_thumbnail("S/2.png", PNG, now=10))
+        self.assertFalse(sb.upload_thumbnail("S/3.png", PNG, now=20))     # pas de nouvel essai avant une heure
+        self.assertEqual(len(sent), 2)
+
+    def test_colonne_job_meta_absente(self):
+        sb = b.Supabase("http://x", "k")
+        sent, replies = [], [self.R(400, "Could not find the 'job_meta' column of 'print_jobs' in the schema cache"), self.R(201)]
+        sb.session.post = lambda url, json, timeout: (sent.append(json), replies.pop(0))[1]
+        sb.archive_print({"job_name": "roue", "filaments": [], "job_meta": {"thumb": "x"}})
+        self.assertNotIn("job_meta", sent[1])
+        self.assertIn("filaments", sent[1])
+        sent2, replies = [], [self.R(400, "Could not find the 'job_meta' column of 'printer_status'"), self.R(201)]
+        sb.session.post = lambda url, json, timeout: (sent2.append(json), replies.pop(0))[1]
+        sb.upsert([{"serial": "A", "job_meta": None, "ams": None}])
+        self.assertNotIn("job_meta", sent2[1][0])
+        self.assertIn("ams", sent2[1][0])
+
+
+if __name__ == "__main__":
+    unittest.main()

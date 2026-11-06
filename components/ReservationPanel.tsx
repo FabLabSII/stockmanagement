@@ -6,6 +6,8 @@ import { canDeletePrintJob, knownProjects, matchesPrintSearch } from '../service
 import { needsDeduction } from '../services/filamentStock';
 import { matchPrinter } from '../services/printerMatch';
 import PrintJobModal from './PrintJobModal';
+import { PieceThumb } from './PieceThumb';
+import { modelTitle, objectsText, useThumbnailUrls } from '../services/jobMeta';
 import ConfirmModal from './ConfirmModal';
 import { CalendarClock, Plus, CheckCircle, XCircle, AlertTriangle, ChevronLeft, ChevronRight, List, Archive, PlayCircle, Box, Camera, Pencil, Trash2, Search, GraduationCap } from 'lucide-react';
 
@@ -104,6 +106,8 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
       (!machine || (printer ? j.printer_serial === printer.serial : machine.name === j.printer_name)) &&
       matchesPrintSearch(j, archiveSearch));
   }, [printJobs, machines, filterMachine, archiveSearch]);
+  const archiveThumbs = useThumbnailUrls(printArchive?.thumbnailUrls,
+    showArchive ? archiveRows.slice(0, 100).map(j => j.job_meta?.thumb) : []);
   const [filterStatus, setFilterStatus] = useState<'upcoming' | 'all'>('upcoming');
   const [conflict, setConflict] = useState<string | null>(null);
   const [selectedMember, setSelectedMember] = useState<string>(currentUser.name);
@@ -560,15 +564,30 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
                       <tr key={j.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setOpenJobId(j.id)}>
                         <td className="px-6 py-3 text-slate-500 whitespace-nowrap">{fmtShort(j.ended_at)}</td>
                         <td className="px-6 py-3">{j.printer_name}</td>
-                        <td className="px-6 py-3 font-medium text-slate-900">
-                          <span className="inline-flex items-center gap-1.5">
-                            {j.job_name || <span className="text-slate-400 italic font-normal">Sans nom</span>}
-                            {!!j.photos?.length && (
-                              <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400 font-normal" title={`${j.photos.length} photo(s)`}>
-                                <Camera className="w-3 h-3" />{j.photos.length}
+                        <td className="px-6 py-3 font-medium text-slate-900 min-w-[220px] max-w-[340px]">
+                          <div className="flex items-center gap-2.5">
+                            <PieceThumb url={j.job_meta?.thumb ? archiveThumbs[j.job_meta.thumb] : null} meta={j.job_meta} jobName={j.job_name} size="xs" placeholder />
+                            <div className="min-w-0">
+                              <span className="inline-flex items-center gap-1.5 max-w-full">
+                                <span className="truncate">{j.job_name || <span className="text-slate-400 italic font-normal">Sans nom</span>}</span>
+                                {!!j.photos?.length && (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400 font-normal shrink-0" title={`${j.photos.length} photo(s)`}>
+                                    <Camera className="w-3 h-3" />{j.photos.length}
+                                  </span>
+                                )}
                               </span>
-                            )}
-                          </span>
+                              {modelTitle(j.job_name, j.job_meta) && (
+                                <div className="text-xs text-slate-500 font-normal truncate" title={`Modèle : ${modelTitle(j.job_name, j.job_meta)}`}>
+                                  {modelTitle(j.job_name, j.job_meta)}
+                                </div>
+                              )}
+                              {objectsText(j.job_meta) && (
+                                <div className="text-xs text-slate-400 font-normal truncate" title={`Objets : ${objectsText(j.job_meta)}`}>
+                                  {objectsText(j.job_meta)}
+                                </div>
+                              )}
+                            </div>
+                          </div>
                         </td>
                         <td className="px-6 py-3 min-w-[260px] max-w-[420px]">
                           {j.project ? <div className="line-clamp-2 text-slate-800" title={j.project}>{j.project}</div> : <span className="text-slate-300">—</span>}

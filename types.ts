@@ -245,7 +245,27 @@ export interface PrinterStatus {
   // Éclairage de la chambre (null : l'imprimante n'en signale pas)
   light?: 'on' | 'off' | null;
   ams?: AmsSpool[] | null;
+  // Fichier de l'impression en cours (ou de la dernière) : vignette, objets, titre
+  job_meta?: JobMeta | null;
   updated_at: string;
+}
+
+// Contenu du fichier .3mf d'une impression, lu par le pont dès son démarrage
+export interface JobObject {
+  name: string;          // nom de l'objet dans Bambu Studio (sans extension)
+  count: number;         // exemplaires sur le plateau
+  skipped?: number;      // exemplaires annulés pendant l'impression
+}
+export interface JobMeta {
+  thumb?: string;        // vignette du plateau : chemin dans le stockage print-thumbnails
+  objects?: JobObject[];
+  object_count?: number; // total des objets (la liste est limitée à 40 noms)
+  title?: string;        // titre du projet (modèles MakerWorld…)
+  designer?: string;
+  plate?: number;
+  plate_name?: string;
+  prediction_min?: number;   // durée prévue par le trancheur
+  weight_g?: number;         // masse prévue par le trancheur
 }
 
 // Archive des impressions (table print_jobs), écrite par le pont Raspberry en fin d'impression
@@ -268,6 +288,7 @@ export interface PrintJob {
   material?: string | null;
   filament_g?: number | null;
   filaments?: FilamentUse[] | null;   // bobines utilisées, remplies par le pont
+  job_meta?: JobMeta | null;          // vignette, objets, titre (fichier de l'impression, lu par le pont)
   stock_deduction?: StockDeduction | null;   // filament retiré du stock (validé dans FabStock)
   notes?: string | null;
   photos?: string[] | null;

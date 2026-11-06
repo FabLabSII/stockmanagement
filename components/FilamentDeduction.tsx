@@ -6,6 +6,8 @@ import { deductionCandidates, describeStock, itemSwatch, planDeduction, planReve
 import { SpoolDot } from './SpoolBadges';
 import FilamentItemPicker from './FilamentItemPicker';
 import ConfirmModal from './ConfirmModal';
+import { PieceThumb } from './PieceThumb';
+import { objectsText, useThumbnailUrls } from '../services/jobMeta';
 
 // Fiche d'une impression : retrait du filament consommé du stock, validé d'un clic
 // (bobine de l'inventaire proposée automatiquement, grammes préremplis), et annulation.
@@ -30,8 +32,8 @@ const RESULT_LABEL: Record<PrintJob['result'], string> = { finished: 'terminée'
 // Fenêtre de confirmation : tout ce qui va changer dans le stock, avant validation
 const DeductionConfirm: React.FC<{
   job: PrintJob; deduction: StockDeduction; items: InventoryItem[]; skipped: FilamentUse[];
-  missing: Array<{ name: string; grams: number }>; onConfirm: () => void; onClose: () => void;
-}> = ({ job, deduction, items, skipped, missing, onConfirm, onClose }) => {
+  missing: Array<{ name: string; grams: number }>; onConfirm: () => void; onClose: () => void; thumbUrl?: string;
+}> = ({ job, deduction, items, skipped, missing, onConfirm, onClose, thumbUrl }) => {
   const confirmRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -48,11 +50,13 @@ const DeductionConfirm: React.FC<{
       <div role="dialog" aria-modal="true" aria-labelledby="ded-title" onClick={e => e.stopPropagation()}
         className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
         <div className="p-5 border-b border-slate-100 flex items-start justify-between gap-3">
-          <div>
+          <PieceThumb url={thumbUrl} meta={job.job_meta} jobName={job.job_name} size="sm" />
+          <div className="min-w-0 flex-1">
             <h3 id="ded-title" className="font-bold text-slate-800 flex items-center gap-2"><PackageMinus className="w-5 h-5 text-indigo-600" /> Confirmer la déduction du stock</h3>
             <p className="text-xs text-slate-500 mt-1">
               Impression « {job.job_name || 'sans nom'} » — {job.printer_name}, {RESULT_LABEL[job.result]} le {fmtDate(job.ended_at)}
             </p>
+            {objectsText(job.job_meta) && <p className="text-xs text-slate-400 truncate" title={`Objets : ${objectsText(job.job_meta)}`}>Objets : {objectsText(job.job_meta)}</p>}
           </div>
           <button type="button" onClick={onClose} className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg" aria-label="Fermer"><X className="w-5 h-5" /></button>
         </div>
@@ -110,6 +114,7 @@ const FilamentDeduction: React.FC<FilamentDeductionProps> = ({ job, items, curre
     use, itemId: suggestItem(use, items)?.id ?? '', grams: use.used_g != null ? String(use.used_g).replace('.', ',') : '',
   })));
   const [busy, setBusy] = useState(false);
+  const thumbs = useThumbnailUrls(archive.thumbnailUrls, [job.job_meta?.thumb]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirmRevert, setConfirmRevert] = useState(false);
   const [confirmDeduct, setConfirmDeduct] = useState(false);
@@ -245,6 +250,7 @@ const FilamentDeduction: React.FC<FilamentDeductionProps> = ({ job, items, curre
       {feedback}
       {confirmDeduct && (
         <DeductionConfirm job={job} deduction={plan.deduction} items={items} missing={plan.missing}
+          thumbUrl={job.job_meta?.thumb ? thumbs[job.job_meta.thumb] : undefined}
           skipped={lines.filter(l => !(l.itemId && parseGrams(l.grams) > 0)).map(l => l.use)}
           onConfirm={() => { setConfirmDeduct(false); deduct(); }} onClose={() => setConfirmDeduct(false)} />
       )}

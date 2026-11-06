@@ -210,6 +210,24 @@ bobine terminée est retirée et la suivante entamée. Une impression ne peut ê
 la déduction s'annule depuis la même fiche. L'archive signale « À déduire » / « Stock ✓ ».
 Mise en place : `supabase/migrations/20261106130000_filament_stock_deduction.sql`.
 
+## Pièce imprimée : vignette et objets
+
+Dès le démarrage d'une impression, le pont lit son fichier `.3mf` sur l'imprimante (même accès FTPS que
+pour les grammes) et publie :
+
+- la **vignette du plateau** dessinée par Bambu Studio (`Metadata/plate_N.png`), rangée dans le stockage
+  privé Supabase `print-thumbnails` sous `<numéro de série>/<heure de début>.png` ;
+- la **liste des objets** du plateau (nom, nombre d'exemplaires), le **titre** du projet et son auteur
+  (modèles MakerWorld), le nom du plateau, la durée et la masse prévues ;
+- à la fin : les objets **annulés** pendant l'impression (sur l'écran ou dans Bambu Studio).
+
+FabStock les affiche sur la carte de l'imprimante (pendant l'impression, puis « Dernière pièce »), dans
+« Impressions archivées », la fiche de l'impression et la déduction du stock ; le mail de fin indique
+« Modèle : … » et « Objets : … ». Si le fichier n'est pas encore lisible (impression Cloud en cours de
+téléchargement), le pont réessaie chaque minute (10 essais), puis une dernière fois à la fin. Le journal
+indique `📄 fichier lu : … (1 filament(s), roue ×2 · axe, vignette)`.
+Mise en place : `supabase/migrations/20261106150000_print_thumbnails.sql`.
+
 ## Pilotage depuis FabStock : pause, reprise, arrêt, éclairage
 
 Les Admin voient des boutons sous chaque imprimante (tableau de bord et page Machines) :

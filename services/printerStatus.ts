@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { PrinterStatus, PrintJob, PrintJobDetails, StockDeduction } from '../types';
 import { MAX_PRINT_PHOTOS, PRINT_PHOTOS_BUCKET, photoPath } from './printJobs';
+import { signThumbnails, THUMBS_BUCKET } from './jobMeta';
 
 // Le pont Raspberry (tools/raspberry) réécrit chaque imprimante au moins toutes les 60 s.
 // Au-delà de 3 min sans mise à jour, le pont est considéré hors ligne.
@@ -173,6 +174,8 @@ export interface PrintArchive {
   removePhoto: (job: PrintJob, path: string, by: string) => Promise<string | null>;
   /** Liens temporaires (1 h) vers les photos privées */
   photoUrls: (paths: string[]) => Promise<Record<string, string>>;
+  /** Liens temporaires vers les vignettes des pièces (stockage print-thumbnails, écrit par le pont) */
+  thumbnailUrls: (paths: string[]) => Promise<Record<string, string>>;
   /** Note les personnes à qui le mail a été transféré (cumulées avec les précédentes) */
   markShared: (job: PrintJob, names: string[], by: string) => Promise<string | null>;
   /** Note la déduction du filament (refusée si l'impression a déjà été déduite) */
@@ -272,6 +275,8 @@ export const usePrintJobs = (supabase: SupabaseClient | null | undefined, enable
     return out;
   }, [supabase]);
 
+  const thumbnailUrls = useCallback((paths: string[]) => signThumbnails(supabase, paths), [supabase]);
+
   const markShared = useCallback(async (job: PrintJob, names: string[], by: string): Promise<string | null> => {
     if (!supabase) return 'Supabase non configuré';
     const shared_with = [...new Set([...(job.shared_with ?? []), ...names])];
@@ -313,9 +318,11 @@ export const usePrintJobs = (supabase: SupabaseClient | null | undefined, enable
     if (error) return error.message;
     if (!data?.length) return 'Suppression refusée par la base';
     if (job.photos?.length) await supabase.storage.from(PRINT_PHOTOS_BUCKET).remove(job.photos);
+    // Vignette : effacée seulement si plus rien n'y renvoie (règle de la base) — sinon elle reste
+    if (job.job_meta?.thumb) await supabase.storage.from(THUMBS_BUCKET).remove([job.job_meta.thumb]);
     setJobs(prev => prev.filter(j => j.id !== job.id));
     return null;
   }, [supabase]);
 
-  return { jobs, saveDetails, addPhotos, removePhoto, photoUrls, markShared, claimDeduction, releaseDeduction, remove };
+  return { jobs, saveDetails, addPhotos, removePhoto, photoUrls, thumbnailUrls, markShared, claimDeduction, releaseDeduction, remove };
 };

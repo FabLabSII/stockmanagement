@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { Printer, RefreshCw, WifiOff, Box } from 'lucide-react';
 import { usePrinterStatuses, ACTIVE_PRINT_STATES, CommandOutcome, PrinterCommand } from '../services/printerStatus';
 import PrinterControls from './PrinterControls';
 import { AmsSpools } from './SpoolBadges';
+import { PieceThumb } from './PieceThumb';
+import { modelTitle, objectsText, signThumbnails, useThumbnailUrls } from '../services/jobMeta';
 
 const STATE_CFG: Record<string, { label: string; dot: string; text: string; bg: string }> = {
   IDLE:    { label: 'Libre',          dot: 'bg-emerald-400',              text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-100' },
@@ -30,6 +32,8 @@ interface BambuStatusWidgetProps {
 const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase, onCommand }) => {
   const { rows, live: printers, bridgeDown, lastUpdate, reload, refreshing } =
     usePrinterStatuses(supabase, true, 'bambu-printer-status');
+  const sign = useCallback((paths: string[]) => signThumbnails(supabase, paths), [supabase]);
+  const thumbs = useThumbnailUrls(sign, printers.map(p => (p.state !== 'OFFLINE' ? p.job_meta?.thumb : null)));
 
   if (!rows.length || !lastUpdate) return null;
 
@@ -67,6 +71,10 @@ const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase, onComma
       <div className="flex flex-wrap gap-3">
         {printers.map(p => {
             const cfg = STATE_CFG[p.state] ?? unknownCfg(p.state);
+            const active = ACTIVE_PRINT_STATES.includes(p.state);
+            const meta = p.state !== 'OFFLINE' && p.job_name ? p.job_meta : null;
+            const objects = objectsText(meta);
+            const title = modelTitle(p.job_name, meta);
             return (
               <div key={p.serial}
                 className={`flex items-start gap-3 rounded-xl px-4 py-3 border min-w-[210px] flex-1 ${cfg.bg}`}>
@@ -78,13 +86,25 @@ const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase, onComma
                     <p className="text-[11px] text-amber-700 mt-0.5">Un Admin doit saisir le nouveau code : Machines → fiche de l'imprimante</p>
                   )}
                   {p.job_name && p.state !== 'OFFLINE' && (
-                    <p
-                      className={`text-[11px] mt-0.5 flex items-center gap-1 truncate ${ACTIVE_PRINT_STATES.includes(p.state) ? 'text-slate-700 font-medium' : 'text-slate-400'}`}
-                      title={ACTIVE_PRINT_STATES.includes(p.state) ? 'Pièce en cours' : 'Dernière pièce imprimée'}
-                    >
-                      <Box className="w-3 h-3 shrink-0" />
-                      <span className="truncate">{ACTIVE_PRINT_STATES.includes(p.state) ? '' : 'Dernière : '}{p.job_name}</span>
-                    </p>
+                    <div className="mt-0.5 flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className={`text-[11px] flex items-center gap-1 truncate ${active ? 'text-slate-700 font-medium' : 'text-slate-400'}`}
+                          title={active ? 'Pièce en cours' : 'Dernière pièce imprimée'}
+                        >
+                          <Box className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{active ? '' : 'Dernière : '}{p.job_name}</span>
+                        </p>
+                        {title && <p className="text-[10px] text-slate-500 truncate" title={`Modèle : ${title}`}>{title}</p>}
+                        {objects && (
+                          <p className={`text-[10px] line-clamp-2 ${active ? 'text-slate-600' : 'text-slate-400'}`} title={`Objets : ${objects}`}>{objects}</p>
+                        )}
+                      </div>
+                      {meta?.thumb && (
+                        <PieceThumb url={thumbs[meta.thumb]} meta={meta} jobName={p.job_name} size="md" zoom
+                          className={active ? '' : 'opacity-70'} />
+                      )}
+                    </div>
                   )}
 
                   {p.state === 'RUNNING' && (

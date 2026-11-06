@@ -6,6 +6,8 @@ import { PrintArchive, PRINT_RESULT_LABEL } from '../services/printerStatus';
 import { FilamentUsage } from './SpoolBadges';
 import { usedFilaments } from '../services/filamentStock';
 import FilamentDeduction from './FilamentDeduction';
+import { PieceThumb, JobObjects } from './PieceThumb';
+import { modelTitle, plateText, useThumbnailUrls } from '../services/jobMeta';
 import { canDeletePrintJob, canEditPrintJob, canForwardPrintJob, forwardCandidates, forwardContent, sanitizeDetails, MAX_PRINT_PHOTOS } from '../services/printJobs';
 
 interface PrintJobModalProps {
@@ -43,6 +45,10 @@ const labelCls = 'text-[10px] font-black text-slate-400 uppercase tracking-wides
 const PrintJobModal: React.FC<PrintJobModalProps> = ({ job, archive, currentUser, reservation, projects, members = [], settings, items, onApplyItems, onClose }) => {
   const canEdit = canEditPrintJob(job, currentUser);
   const canDelete = canDeletePrintJob(job, currentUser);
+  const meta = job.job_meta;
+  const thumbs = useThumbnailUrls(archive.thumbnailUrls, [meta?.thumb]);
+  const title = modelTitle(job.job_name, meta);
+  const plate = plateText(meta);
   // Préremplissage depuis la réservation quand rien n'a encore été saisi
   const [form, setForm] = useState({
     launched_by: job.launched_by ?? '',
@@ -135,7 +141,8 @@ const PrintJobModal: React.FC<PrintJobModalProps> = ({ job, archive, currentUser
         role="dialog" aria-modal="true" aria-labelledby="print-job-title">
         {/* En-tête */}
         <div className="p-5 border-b border-slate-100 flex items-start justify-between gap-4">
-          <div className="min-w-0">
+          {meta?.thumb && <PieceThumb url={thumbs[meta.thumb]} meta={meta} jobName={job.job_name} size="lg" zoom />}
+          <div className="min-w-0 flex-1">
             <h3 id="print-job-title" className="text-lg font-bold text-slate-800 flex items-center gap-2">
               <Box className="w-5 h-5 text-indigo-600 shrink-0" />
               <span className="truncate">{job.job_name || 'Pièce sans nom'}</span>
@@ -149,6 +156,13 @@ const PrintJobModal: React.FC<PrintJobModalProps> = ({ job, archive, currentUser
               <span className="inline-flex items-center gap-1"><User className="w-3 h-3" />{job.reserved_by ? `Réservée par ${job.reserved_by}` : 'Hors réservation'}
                 {job.launched_by && job.launched_by !== job.reserved_by ? ` · lancée par ${job.launched_by}` : ''}</span>
             </div>
+            {(title || plate) && (
+              <p className="mt-1.5 text-xs text-slate-600">
+                {title && <>Modèle : <span className="font-medium">{title}</span>{meta?.designer ? ` — ${meta.designer}` : ''}</>}
+                {title && plate ? ' · ' : ''}{plate}
+              </p>
+            )}
+            <JobObjects meta={meta} className="mt-1.5" />
           </div>
           <button onClick={onClose} disabled={!!busy} className="p-2 text-slate-400 hover:bg-slate-100 rounded-lg" aria-label="Fermer">
             <X className="w-5 h-5" />

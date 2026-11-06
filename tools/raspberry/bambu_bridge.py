@@ -6,7 +6,9 @@ Tourne en permanence sur un Raspberry Pi branché au réseau du lycée :
   • se connecte en MQTT local (port 8883, TLS) à chaque imprimante en mode LAN ;
   • écrit leur statut dans la table Supabase `printer_status` (HTTPS 443) ;
   • rafraîchit chaque ligne au moins toutes les HEARTBEAT_S secondes : si `updated_at`
-    vieillit, FabStock sait que le pont est hors ligne.
+    vieillit, FabStock sait que le pont est hors ligne ;
+  • lit dès son démarrage le fichier .3mf de chaque impression (FTPS local, port 990) : vignette du
+    plateau (stockage Supabase print-thumbnails), objets, titre, filament prévu.
 
 Aucun compte ni token Bambu : seulement l'IP et le code d'accès affichés sur l'imprimante.
 
@@ -98,6 +100,10 @@ CANCELLED_ERROR = 0x0300400C  # print_error quand l'impression est annulée volo
 AUTH_REFUSED = (4, 5, 134, 135)  # CONNACK MQTT : identifiants refusés → code d'accès changé
 AUTH_ERROR_STATE = "AUTH_ERROR"
 CONTROL_COMMANDS = ("pause", "resume", "stop", "light_on", "light_off")
+# Fichier .3mf de l'impression lu dès le démarrage (vignette, objets) : nouvel essai chaque minute
+# tant qu'il n'est pas lisible (impression Cloud encore en téléchargement…), 10 essais au plus
+FILE_RETRY_S = 60
+FILE_MAX_TRIES = 10
 
 
 def log(msg: str):
@@ -157,6 +163,11 @@ class PrinterState:
         self.job_used: list[str] = []          # emplacements utilisés pendant l'impression
         self.job_span: dict[str, list[int]] = {}   # avancement (%) au début et à la fin de l'utilisation de chaque emplacement
         self.job_percent = 0                   # avancement maximal observé
+        # Fichier de l'impression : clé (chemin de la vignette sans extension), contenu publié (vignette,
+        # objets…) de l'impression en cours ou de la dernière imprimée, essais de lecture
+        self.job_key: str | None = None
+        self.job_meta: dict | None = None
+        self.file_tries, self.file_next_try, self.file_busy = 0, 0.0, False
         self.lock = threading.Lock()
 
     def record_ack(self, message: dict) -> bool:
@@ -205,6 +216,14 @@ class PrinterState:
             if after in ACTIVE_STATES and self.job_started is None:
                 self.job_started = wall
                 self.job_slots, self.job_used, self.job_span, self.job_percent = {}, [], {}, 0
+                # Heure de début donnée par l'imprimante : même clé si le pont redémarre pendant l'impression
+                try:
+                    start = int(float(self.data.get("gcode_start_time") or 0)) or int(wall)
+                except (TypeError, ValueError):
+                    start = int(wall)
+                self.job_key = f"{re.sub(r'[^A-Za-z0-9]', '', self.serial) or 'imprimante'}/{start}"
+                self.job_meta = None
+                self.file_tries, self.file_next_try, self.file_busy = 0, 0.0, False
             if after in ACTIVE_STATES:
                 self._track_job()
             if before in ACTIVE_STATES and after in ("FINISH", "FAILED"):
@@ -251,7 +270,33 @@ class PrinterState:
                     "span": {k: list(v) for k, v in self.job_span.items()}},
             "percent": 100 if state == "FINISH" else self.job_percent,
             "gcode_file": d.get("gcode_file") or "", "subtask": d.get("subtask_name") or "",
+            "key": self.job_key, "meta": self.job_meta,
+            # Objets annulés pendant l'impression (identifiants, depuis l'écran ou Bambu Studio)
+            "skipped_ids": [str(i) for i in d.get("s_obj") or [] if isinstance(i, (int, str))],
         }
+
+    def file_request(self, now: float) -> dict | None:
+        """Lecture du fichier de l'impression en cours à lancer maintenant (None : rien à faire)."""
+        with self.lock:
+            d = self.data
+            if self.job_started is None or self.job_meta is not None or self.file_busy or not self.job_key \
+                    or self.file_tries >= FILE_MAX_TRIES or now < self.file_next_try \
+                    or not (d.get("gcode_file") or d.get("subtask_name")):
+                return None
+            self.file_busy = True
+            self.file_tries += 1
+            self.file_next_try = now + FILE_RETRY_S
+            return {"key": self.job_key, "gcode_file": d.get("gcode_file") or "",
+                    "subtask": d.get("subtask_name") or "", "last_try": self.file_tries >= FILE_MAX_TRIES}
+
+    def file_result(self, key: str, meta: dict | None):
+        """Résultat d'une lecture du fichier : publié s'il concerne toujours l'impression en cours (ou la dernière)."""
+        with self.lock:
+            if key != self.job_key:
+                return
+            self.file_busy = False
+            if meta is not None:
+                self.job_meta = meta
 
     def pop_events(self) -> list[dict]:
         with self.lock:
@@ -264,7 +309,7 @@ class PrinterState:
             if self.auth_error:
                 return {"serial": self.serial, "name": self.name, "state": AUTH_ERROR_STATE, "percent": 0,
                         "remaining_min": 0, "nozzle_temp": 0, "bed_temp": 0, "job_name": None, "light": None,
-                        "ams": None, "source": SOURCE}
+                        "ams": None, "job_meta": None, "source": SOURCE}
             if self.last_msg == 0 and now - self.started < STALE_S:
                 return None
             online = self.last_msg > 0 and now - self.last_msg < STALE_S
@@ -282,6 +327,7 @@ class PrinterState:
                 "job_name": (clean_job_name(d) or None) if online else None,
                 "light": self.light() if online else None,
                 "ams": (ams_spools(d) or None) if online else None,
+                "job_meta": self.job_meta if online else None,
                 "source": SOURCE,
             }
 
@@ -438,49 +484,165 @@ def plate_index(gcode_file: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def parse_slice_info(xml_bytes: bytes, plate: int | None = None) -> list[dict]:
-    """Filaments d'un plateau (Metadata/slice_info.config du .3mf) : type, couleur, grammes, mètres."""
-    root = ET.fromstring(xml_bytes)
-    plates = root.findall("plate")
-    def index(pl):
-        for md in pl.findall("metadata"):
-            if md.get("key") == "index":
-                try:
-                    return int(md.get("value"))
-                except (TypeError, ValueError):
-                    return None
+def _num(value) -> float | None:
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
         return None
-    chosen = next((pl for pl in plates if plate is not None and index(pl) == plate), None)
+    return n if n == n and n not in (float("inf"), float("-inf")) else None
+
+
+def _plate_index(pl) -> int | None:
+    for md in pl.findall("metadata"):
+        if md.get("key") == "index":
+            n = _num(md.get("value"))
+            return int(n) if n is not None else None
+    return None
+
+
+def _choose_plate(root, plate: int | None):
+    """Plateau imprimé : celui du numéro donné, sinon le premier qui a du filament (ou l'unique plateau)."""
+    plates = root.findall("plate")
+    chosen = next((pl for pl in plates if plate is not None and _plate_index(pl) == plate), None)
     if chosen is None:
         with_filament = [pl for pl in plates if pl.findall("filament")]
-        chosen = with_filament[0] if len(with_filament) >= 1 else None
-    out = []
-    for f in (chosen.findall("filament") if chosen is not None else []):
-        try:
-            grams, meters = float(f.get("used_g") or 0), float(f.get("used_m") or 0)
-        except ValueError:
-            continue
-        if grams <= 0 and meters <= 0:
+        chosen = with_filament[0] if with_filament else (plates[0] if len(plates) == 1 else None)
+    return chosen
+
+
+def clean_object_name(name: str | None) -> str:
+    """Nom d'un objet du plateau, sans extension de fichier (« support_moteur.stl » → « support_moteur »)."""
+    name = re.sub(r"\.(stl|step|stp|obj|3mf|amf)$", "", (name or "").strip(), flags=re.I)
+    return name.strip()[:80]
+
+
+MAX_OBJECT_GROUPS = 40
+
+
+def parse_plate(xml_bytes: bytes, plate: int | None = None) -> dict:
+    """Plateau imprimé (Metadata/slice_info.config du .3mf) : numéro, filaments (type, couleur, grammes,
+    mètres), objets (nom et nombre d'exemplaires), durée et masse prévues par le trancheur."""
+    root = ET.fromstring(xml_bytes)
+    out = {"index": None, "filaments": [], "objects": [], "object_count": 0, "object_ids": {},
+           "prediction_min": None, "weight_g": None}
+    chosen = _choose_plate(root, plate)
+    if chosen is None:
+        return out
+    out["index"] = _plate_index(chosen)
+    md = {m.get("key"): m.get("value") for m in chosen.findall("metadata")}
+    seconds, weight = _num(md.get("prediction")), _num(md.get("weight"))
+    out["prediction_min"] = max(1, round(seconds / 60)) if seconds and seconds > 0 else None
+    out["weight_g"] = round(weight, 1) if weight and weight > 0 else None
+    for f in chosen.findall("filament"):
+        grams, meters = _num(f.get("used_g") or 0), _num(f.get("used_m") or 0)
+        if grams is None or meters is None or (grams <= 0 and meters <= 0):
             continue
         color = (f.get("color") or "").lstrip("#")[:6].upper()
-        out.append({"type": (f.get("type") or "").strip() or None,
-                    "color": color if re.fullmatch(r"[0-9A-F]{6}", color) else None,
-                    "used_g": round(grams, 2), "used_m": round(meters, 2)})
+        out["filaments"].append({"type": (f.get("type") or "").strip() or None,
+                                 "color": color if re.fullmatch(r"[0-9A-F]{6}", color) else None,
+                                 "used_g": round(grams, 2), "used_m": round(meters, 2)})
+    groups: dict[str, dict] = {}
+    for ob in chosen.findall("object"):
+        if (ob.get("skipped") or "").strip().lower() == "true":
+            continue   # objet écarté dès le tranchage : il n'est pas imprimé
+        name = clean_object_name(ob.get("name")) or "Objet"
+        out["object_count"] += 1
+        if name not in groups:
+            if len(groups) >= MAX_OBJECT_GROUPS:
+                continue
+            groups[name] = {"name": name, "count": 0}
+        groups[name]["count"] += 1
+        if ob.get("identify_id"):
+            out["object_ids"][str(ob.get("identify_id")).strip()] = name
+    out["objects"] = list(groups.values())
     return out
 
 
-def read_3mf_usage(blob: bytes, plate: int | None) -> list[dict]:
+def parse_slice_info(xml_bytes: bytes, plate: int | None = None) -> list[dict]:
+    """Filaments d'un plateau (Metadata/slice_info.config du .3mf) : type, couleur, grammes, mètres."""
+    return parse_plate(xml_bytes, plate)["filaments"]
+
+
+def parse_model_settings(xml_bytes: bytes, plate: int | None) -> dict:
+    """Nom du plateau donné dans Bambu Studio et fichier de sa vignette (Metadata/model_settings.config)."""
+    plates = ET.fromstring(xml_bytes).findall("plate")
+    for pl in plates:
+        md = {m.get("key"): m.get("value") for m in pl.findall("metadata")}
+        pid = _num(md.get("plater_id"))
+        if (plate is None and len(plates) == 1) or (pid is not None and int(pid) == plate):
+            return {"plate_name": (md.get("plater_name") or "").strip()[:80] or None,
+                    "thumbnail_file": (md.get("thumbnail_file") or "").strip().lstrip("/") or None}
+    return {}
+
+
+def parse_project_metadata(stream) -> dict:
+    """Titre et auteur du projet (3D/3dmodel.model) : seulement l'en-tête, sans lire les maillages."""
+    out = {}
+    for event, el in ET.iterparse(stream, events=("start", "end")):
+        tag = el.tag.rsplit("}", 1)[-1]
+        if event == "start" and tag in ("resources", "build"):
+            break
+        if event == "end" and tag == "metadata":
+            key = {"Title": "title", "Designer": "designer"}.get(el.get("name") or "")
+            text = re.sub(r"\s+", " ", el.text or "").strip()[:120]
+            if key and text:
+                out[key] = text
+            el.clear()
+    return out
+
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+THUMB_MAX_BYTES = 1_900_000   # limite du stockage print-thumbnails : 2 Mo
+
+
+def read_3mf(blob: bytes, plate: int | None) -> dict:
+    """Contenu utile du .3mf d'une impression : filaments, objets, titre, plateau et vignette (PNG).
+    Seul slice_info.config est indispensable ; le reste est facultatif (fichier d'un autre trancheur…)."""
     with zipfile.ZipFile(io.BytesIO(blob)) as z:
-        try:
-            return parse_slice_info(z.read("Metadata/slice_info.config"), plate)
-        except KeyError:
-            return []
+        names = set(z.namelist())
+        info = parse_plate(z.read("Metadata/slice_info.config") if "Metadata/slice_info.config" in names
+                           else b"<config/>", plate)
+        idx = info["index"] or plate
+        settings, project, thumb = {}, {}, None
+        if "Metadata/model_settings.config" in names:
+            try:
+                settings = parse_model_settings(z.read("Metadata/model_settings.config"), idx)
+            except (ET.ParseError, zipfile.BadZipFile, OSError, ValueError):
+                settings = {}
+        if "3D/3dmodel.model" in names:
+            try:
+                with z.open("3D/3dmodel.model") as f:
+                    project = parse_project_metadata(f)
+            except (ET.ParseError, zipfile.BadZipFile, OSError, ValueError):
+                project = {}
+        n = idx or 1
+        for cand in dict.fromkeys(c for c in (settings.get("thumbnail_file"), f"Metadata/plate_{n}.png",
+                                              f"Metadata/plate_{n}_small.png") if c):
+            if cand not in names or not 0 < z.getinfo(cand).file_size <= THUMB_MAX_BYTES:
+                continue
+            try:
+                data = z.read(cand)
+            except (zipfile.BadZipFile, OSError):
+                continue
+            if data.startswith(PNG_MAGIC):
+                thumb = data
+                break
+    meta = {"objects": info["objects"] or None, "object_count": info["object_count"] or None,
+            "title": project.get("title"), "designer": project.get("designer"),
+            "plate": idx, "plate_name": settings.get("plate_name"),
+            "prediction_min": info["prediction_min"], "weight_g": info["weight_g"]}
+    return {"filaments": info["filaments"], "meta": {k: v for k, v in meta.items() if v is not None},
+            "object_ids": info["object_ids"], "thumb": thumb}
 
 
-def fetch_file_usage(ip: str, code: str, gcode_file: str, subtask: str,
-                     ftp_factory=None, timeout: float = 20) -> tuple[list[dict], str | None]:
-    """Télécharge le .3mf de l'impression (FTPS local) et en lit la consommation prévue par le trancheur.
-    Renvoie (filaments, chemin du fichier) ; ([], None) si le fichier est introuvable."""
+def read_3mf_usage(blob: bytes, plate: int | None) -> list[dict]:
+    return read_3mf(blob, plate)["filaments"]
+
+
+def fetch_job_file(ip: str, code: str, gcode_file: str, subtask: str,
+                   ftp_factory=None, timeout: float = 20) -> tuple[dict | None, str | None]:
+    """Télécharge le .3mf de l'impression (FTPS local) et le lit (voir read_3mf).
+    Renvoie (contenu, chemin du fichier) ; (None, None) si le fichier est introuvable."""
     if ftp_factory is None:
         def ftp_factory():
             ctx = ssl.create_default_context()
@@ -493,7 +655,7 @@ def fetch_file_usage(ip: str, code: str, gcode_file: str, subtask: str,
             return ftp
     candidates = file_candidates(gcode_file, subtask)
     if not candidates:
-        return [], None
+        return None, None
     ftp = ftp_factory()
     try:
         # Si aucun chemin attendu n'existe, cherche le .3mf le plus proche du nom de la pièce
@@ -521,15 +683,54 @@ def fetch_file_usage(ip: str, code: str, gcode_file: str, subtask: str,
             except (*ftplib.all_errors, RuntimeError):
                 continue
             try:
-                return read_3mf_usage(buf.getvalue(), plate_index(gcode_file)), path
+                return read_3mf(buf.getvalue(), plate_index(gcode_file)), path
             except (zipfile.BadZipFile, ET.ParseError):
-                continue
-        return [], None
+                continue   # fichier encore en cours d'écriture, ou autre fichier du même nom
+        return None, None
     finally:
         try:
             ftp.quit()
         except ftplib.all_errors:
             pass
+
+
+def fetch_file_usage(ip: str, code: str, gcode_file: str, subtask: str,
+                     ftp_factory=None, timeout: float = 20) -> tuple[list[dict], str | None]:
+    """Consommation prévue par le trancheur : ([filaments], chemin du fichier) ; ([], None) si introuvable."""
+    content, path = fetch_job_file(ip, code, gcode_file, subtask, ftp_factory=ftp_factory, timeout=timeout)
+    return (content["filaments"] if content else []), path
+
+
+def with_skipped(meta: dict | None, object_ids: dict, skipped_ids: list[str]) -> dict | None:
+    """Objets annulés pendant l'impression (sur l'écran ou dans Bambu Studio) : comptés objet par objet."""
+    if not meta or not meta.get("objects") or not object_ids or not skipped_ids:
+        return meta
+    counts: dict[str, int] = {}
+    for i in skipped_ids:
+        name = object_ids.get(str(i))
+        if name:
+            counts[name] = counts.get(name, 0) + 1
+    if not counts:
+        return meta
+    return {**meta, "objects": [{**o, "skipped": min(o["count"], counts[o["name"]])} if o["name"] in counts else o
+                                for o in meta["objects"]]}
+
+
+def format_objects(meta: dict | None) -> str | None:
+    """« Objets : roue ×4 · axe (1 annulé) » pour le mail et le journal."""
+    objs = (meta or {}).get("objects") or []
+    if not objs:
+        return None
+    parts = []
+    for o in objs:
+        s = o["name"] + (f" ×{o['count']}" if o.get("count", 1) > 1 else "")
+        if o.get("skipped"):
+            s += f" ({o['skipped']} annulé{'s' if o['skipped'] > 1 else ''})"
+        parts.append(s)
+    extra = (meta.get("object_count") or 0) - sum(o.get("count", 1) for o in objs)
+    if extra > 0:
+        parts.append(f"+ {extra} autre{'s' if extra > 1 else ''}")
+    return "Objets : " + " · ".join(parts)
 
 
 def filament_usage(job: dict, file_usage: list[dict], ratio: float) -> list[dict]:
@@ -628,13 +829,20 @@ def format_filaments(entries: list[dict]) -> str | None:
 
 class Supabase:
     print_jobs_table = True
-    filaments_column = True
     # Colonnes de printer_status ajoutées par une migration : ignorées tant qu'elle n'est pas appliquée
     OPTIONAL_COLUMNS = {
         "job_name": "20261104120000_print_jobs.sql (nom de la pièce non publié d'ici là)",
         "light": "20261105130000_printer_commands.sql (état de l'éclairage non publié d'ici là)",
         "ams": "20261106120000_filament_usage.sql (bobines non publiées d'ici là)",
+        "job_meta": "20261106150000_print_thumbnails.sql (vignette et objets non publiés d'ici là)",
     }
+    # Colonnes de print_jobs ajoutées par une migration : ignorées tant qu'elle n'est pas appliquée
+    OPTIONAL_JOB_COLUMNS = {
+        "filaments": "20261106120000_filament_usage.sql (bobines utilisées non archivées d'ici là)",
+        "job_meta": "20261106150000_print_thumbnails.sql (vignette et objets non archivés d'ici là)",
+    }
+    THUMBS_BUCKET = "print-thumbnails"
+    THUMBS_RETRY_S = 3600
 
     def __init__(self, url: str, key: str):
         self.url = url.rstrip("/")
@@ -646,6 +854,12 @@ class Supabase:
             "Prefer": "resolution=merge-duplicates,return=minimal",
         })
         self.missing_columns: set[str] = set()
+        self.missing_job_columns: set[str] = set()
+        self.thumbs_retry_at = 0.0   # stockage des vignettes absent : nouvel essai une heure plus tard
+
+    @property
+    def filaments_column(self) -> bool:
+        return "filaments" not in self.missing_job_columns
 
     @property
     def job_name_column(self) -> bool:
@@ -670,19 +884,40 @@ class Supabase:
         """Ajoute une impression à l'archive print_jobs (ignoré si la table n'existe pas encore)."""
         if not self.print_jobs_table:
             return
-        if not self.filaments_column:
-            row = {k: v for k, v in row.items() if k != "filaments"}
+        row = {k: v for k, v in row.items() if k not in self.missing_job_columns}
         r = self.session.post(f"{self.url}/rest/v1/print_jobs", json=row, timeout=15)
-        if r.status_code == 400 and self.filaments_column and "'filaments'" in r.text:
-            self.filaments_column = False
-            log("ℹ️  Colonne print_jobs.filaments absente : appliquer la migration "
-                "supabase/migrations/20261106120000_filament_usage.sql (bobines utilisées non archivées d'ici là)")
-            return self.archive_print(row)
+        if r.status_code == 400:
+            missing = next((c for c in self.OPTIONAL_JOB_COLUMNS
+                            if c in row and c not in self.missing_job_columns and f"'{c}'" in r.text), None)
+            if missing:
+                self.missing_job_columns.add(missing)
+                log(f"ℹ️  Colonne print_jobs.{missing} absente : appliquer la migration "
+                    f"supabase/migrations/{self.OPTIONAL_JOB_COLUMNS[missing]}")
+                return self.archive_print(row)
         if r.status_code == 404 or (r.status_code == 400 and "print_jobs" in r.text):
             self.print_jobs_table = False
             log("ℹ️  Table print_jobs absente : appliquer la migration supabase/migrations/20261104120000_print_jobs.sql")
             return
         r.raise_for_status()
+
+    def upload_thumbnail(self, path: str, png: bytes, now: float | None = None) -> bool:
+        """Envoie la vignette d'une impression au stockage privé print-thumbnails (remplacée si elle existe).
+        Renvoie True si elle est enregistrée."""
+        now = time.monotonic() if now is None else now
+        if now < self.thumbs_retry_at:
+            return False
+        r = self.session.post(f"{self.url}/storage/v1/object/{self.THUMBS_BUCKET}/{path}", data=png,
+                              headers={"Content-Type": "image/png", "x-upsert": "true"}, timeout=20)
+        if r.ok:
+            return True
+        if "bucket not found" in r.text.lower():
+            self.thumbs_retry_at = now + self.THUMBS_RETRY_S
+            log("ℹ️  Stockage print-thumbnails absent : appliquer la migration "
+                "supabase/migrations/20261106150000_print_thumbnails.sql (vignettes non publiées ; "
+                "nouvelle vérification dans une heure)")
+            return False
+        log(f"⚠️  Vignette non enregistrée ({r.status_code}) : {r.text.strip()[:200]}")
+        return False
 
     access_codes_table = True
     access_codes_retry_at = 0.0
@@ -829,6 +1064,11 @@ def format_event(event: dict, reservation: dict | None = None) -> dict:
     lines = [f"Imprimante : {event['name']}"]
     if event["file"]:
         lines.append(f"Pièce : {event['file']}")
+    meta = event.get("meta") or {}
+    if meta.get("title") and meta["title"] != event["file"]:
+        lines.append(f"Modèle : {meta['title']}")
+    if format_objects(meta):
+        lines.append(format_objects(meta))
     if event.get("started"):
         minutes = max(0, round((event["ended"] - event["started"]) / 60))
         lines += [f"Début : {fmt(event['started'])}", f"Fin : {fmt(event['ended'])}",
@@ -884,6 +1124,7 @@ def archive_row(event: dict, reservation: dict | None) -> dict:
         "reserved_by": reservation.get("reservedBy") if reservation else None,
         **({"notes": f"Impression arrêtée depuis FabStock par {event['stopped_by']}."} if event.get("stopped_by") else {}),
         **filament_columns(event.get("filaments")),
+        **({"job_meta": event["meta"]} if event.get("meta") else {}),
     }
 
 
@@ -902,6 +1143,85 @@ def filament_columns(entries: list[dict] | None) -> dict:
     return out
 
 
+class JobFiles:
+    """Fichier .3mf de chaque impression, lu une seule fois : dès le démarrage (vignette et objets affichés
+    pendant l'impression), sinon à la fin. Donne le filament prévu, les objets, le titre et la vignette,
+    envoyée au stockage Supabase print-thumbnails sous le nom <numéro de série>/<heure de début>.png."""
+    CACHE_SIZE = 20
+    LOG_TEXT = {"start": "nouvel essai chaque minute", "last": "nouvel essai à la fin de l'impression",
+                "end": "grammes estimés d'après les bobines RFID"}
+
+    def __init__(self, supabase: "Supabase | None", printers: dict[str, dict], states: dict[str, PrinterState]):
+        self.supabase, self.printers, self.states = supabase, printers, states
+        self.cache: dict[str, dict] = {}
+        self.lock = threading.Lock()
+        self.key_locks: dict[str, threading.Lock] = {}
+        self.reported: set[str] = set()   # impressions dont l'absence de fichier est déjà dans le journal
+
+    def poll(self, now: float):
+        """Pendant une impression : lit son fichier en arrière-plan (un envoi lent ne retarde pas les statuts)."""
+        for serial, state in self.states.items():
+            req = state.file_request(now)
+            if req:
+                threading.Thread(target=self.get, daemon=True,
+                                 args=(serial, req["key"], req["gcode_file"], req["subtask"], state.name),
+                                 kwargs={"when": "last" if req["last_try"] else "start"}).start()
+
+    def get(self, serial: str, key: str | None, gcode_file: str, subtask: str, name: str,
+            when: str = "end") -> dict | None:
+        """{"filaments", "meta", "object_ids", "path"} de l'impression, ou None (fichier introuvable ou illisible)."""
+        if not key:
+            return None
+        with self.lock:
+            key_lock = self.key_locks.setdefault(key, threading.Lock())
+        with key_lock:   # lecture au démarrage encore en cours quand l'impression se termine : on l'attend
+            result = self.cache.get(key)
+            if result is None:
+                try:
+                    result = self._read(serial, key, gcode_file, subtask, name, when)
+                except Exception as e:   # ne jamais bloquer les lectures suivantes
+                    log(f"⚠️  [{name}] lecture du fichier de l'impression impossible : {e}")
+                    result = None
+                if result is not None:
+                    with self.lock:
+                        self.cache[key] = result
+                        while len(self.cache) > self.CACHE_SIZE:
+                            old = next(iter(self.cache))
+                            del self.cache[old]
+                            self.key_locks.pop(old, None)
+        state = self.states.get(serial)
+        if state:
+            state.file_result(key, result["meta"] if result else None)
+        return result
+
+    def _read(self, serial: str, key: str, gcode_file: str, subtask: str, name: str, when: str) -> dict | None:
+        printer = self.printers.get(serial)
+        if not printer or not (gcode_file or subtask):
+            return None
+        problem = None
+        try:
+            content, path = fetch_job_file(printer["ip"], printer["code"], gcode_file, subtask)
+        except (*ftplib.all_errors, RuntimeError) as e:
+            content, path, problem = None, None, f"lecture du fichier de l'impression impossible ({e})"
+        if content is None:
+            if when != "start" or key not in self.reported:
+                self.reported.add(key)
+                what = problem or "fichier de l'impression introuvable sur l'imprimante"
+                log(f"ℹ️  [{name}] {what} (gcode_file={gcode_file!r}) : {self.LOG_TEXT.get(when, '')}")
+            return None
+        meta = dict(content["meta"])
+        if content.get("thumb") and self.supabase:
+            try:
+                if self.supabase.upload_thumbnail(f"{key}.png", content["thumb"]):
+                    meta["thumb"] = f"{key}.png"
+            except requests.RequestException as e:
+                log(f"⚠️  [{name}] vignette non enregistrée : {e}")
+        objects = format_objects(meta)
+        log(f"📄 [{name}] fichier lu : {path} ({len(content['filaments'])} filament(s)"
+            f"{', ' + objects.split(' : ', 1)[1] if objects else ''}{', vignette' if meta.get('thumb') else ''})")
+        return {"filaments": content["filaments"], "meta": meta, "object_ids": content["object_ids"], "path": path}
+
+
 class Notifier:
     def __init__(self, supabase: Supabase, env=os.environ):
         self.supabase = supabase
@@ -910,24 +1230,18 @@ class Notifier:
         self.public = env.get("EMAILJS_PUBLIC_KEY", "").strip()
         self.private = env.get("EMAILJS_PRIVATE_KEY", "").strip()
         self.enabled = bool(self.service and self.template and self.public)
-        self.printers: dict[str, dict] = {}   # serial → imprimante (IP, code d'accès), pour lire le fichier imprimé
+        self.files: JobFiles | None = None   # fichier de chaque impression (lu au démarrage, sinon à la fin)
 
-    def filaments(self, event: dict) -> list[dict]:
+    def job_file(self, event: dict) -> dict | None:
+        if not self.files:
+            return None
+        return self.files.get(event["serial"], event.get("key"), event.get("gcode_file", ""),
+                              event.get("subtask", ""), event["name"], when="end")
+
+    def filaments(self, event: dict, job_file: dict | None = None) -> list[dict]:
         """Bobines utilisées et grammes consommés (fichier de l'impression, sinon % des bobines RFID)."""
-        printer, file_usage = self.printers.get(event["serial"]), []
-        if printer and (event.get("gcode_file") or event.get("subtask")):
-            try:
-                file_usage, path = fetch_file_usage(printer["ip"], printer["code"],
-                                                    event.get("gcode_file", ""), event.get("subtask", ""))
-                if path:
-                    log(f"📄 [{event['name']}] fichier lu : {path} ({len(file_usage)} filament(s))")
-                else:
-                    log(f"ℹ️  [{event['name']}] fichier de l'impression introuvable sur l'imprimante "
-                        f"(gcode_file={event.get('gcode_file')!r}) : grammes estimés d'après les bobines RFID")
-            except (*ftplib.all_errors, RuntimeError) as e:
-                log(f"⚠️  [{event['name']}] lecture du fichier de l'impression impossible : {e}")
         ratio = 1.0 if event["kind"] == "finished" else max(0, min(100, int(event.get("percent") or 0))) / 100
-        entries = filament_usage(event.get("job") or {}, file_usage, ratio)
+        entries = filament_usage(event.get("job") or {}, job_file["filaments"] if job_file else [], ratio)
         if entries:
             log(f"🧵 [{event['name']}] {format_filaments(entries)}")
         return entries
@@ -952,9 +1266,16 @@ class Notifier:
             return self.notify_auth(event)
         label = {"finished": "terminée", "failed": "échouée", "cancelled": "annulée"}[event["kind"]]
         log(f"🔔 [{event['name']}] impression {label}{' : ' + event['file'] if event['file'] else ''}")
+        job_file = None
+        try:   # ne jamais perdre l'archive ni le mail à cause du fichier ou du calcul du filament
+            job_file = self.job_file(event)
+            if job_file:
+                event["meta"] = with_skipped(job_file["meta"], job_file["object_ids"], event.get("skipped_ids") or [])
+        except Exception as e:
+            log(f"⚠️  [{event['name']}] lecture du fichier de l'impression impossible : {e}")
         try:
-            event["filaments"] = self.filaments(event)
-        except Exception as e:   # ne jamais perdre l'archive ni le mail à cause du calcul du filament
+            event["filaments"] = self.filaments(event, job_file)
+        except Exception as e:
             log(f"⚠️  [{event['name']}] calcul du filament impossible : {e}")
         try:
             reservation = find_reservation(event, self.supabase.select_data("machines"),
@@ -1204,8 +1525,9 @@ def run(printers: list[dict], supabase: Supabase, stop: threading.Event, notifie
         connect(p)
 
     commander = Commander(supabase, states, clients, printers)
+    files = JobFiles(supabase, {p["serial"]: p for p in printers}, states)   # mêmes objets : code d'accès à jour
     if notifier:
-        notifier.printers = {p["serial"]: p for p in printers}   # mêmes objets : code d'accès à jour
+        notifier.files = files
     last_poll, last_codes, last_commands, last_states, last_spools = 0.0, time.monotonic(), 0.0, {}, {}
     try:
         while not stop.is_set():
@@ -1226,6 +1548,7 @@ def run(printers: list[dict], supabase: Supabase, stop: threading.Event, notifie
                         request_pushall(c, serial)
                 last_poll = now
 
+            files.poll(now)
             for s in states.values():
                 for event in s.pop_events():
                     if notifier:  # en arrière-plan : un envoi lent ne retarde pas les statuts
