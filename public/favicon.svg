@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <!-- Dégradé du hero orientSTI2D : rose foncé → rose LGB → orange LGB -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#C01050"/>
+      <stop offset="45%" stop-color="#E8175D"/>
+      <stop offset="100%" stop-color="#F7941D"/>
+    </linearGradient>
+    <linearGradient id="gg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#FDE8EF"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+
+  <!-- Grid -->
+  <line x1="128" y1="0" x2="128" y2="512" stroke="white" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="256" y1="0" x2="256" y2="512" stroke="white" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="384" y1="0" x2="384" y2="512" stroke="white" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="0" y1="128" x2="512" y2="128" stroke="white" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="0" y1="256" x2="512" y2="256" stroke="white" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="0" y1="384" x2="512" y2="384" stroke="white" stroke-opacity="0.04" stroke-width="1"/>
+
+  <!-- Gear -->
+  <path d="M 222.63 119.29 L 227.76 76.72 L 284.24 76.72 L 289.37 119.29 L 289.37 119.29 L 318.55 87.87 L 364.24 121.06 L 343.37 158.52 L 343.37 158.52 L 385.44 150.25 L 402.90 203.96 L 364.00 222.00 L 364.00 222.00 L 402.90 240.04 L 385.44 293.75 L 343.37 285.48 L 343.37 285.48 L 364.24 322.94 L 318.55 356.13 L 289.37 324.71 L 289.37 324.71 L 284.24 367.28 L 227.76 367.28 L 222.63 324.71 L 222.63 324.71 L 193.45 356.13 L 147.76 322.94 L 168.63 285.48 L 168.63 285.48 L 126.56 293.75 L 109.10 240.04 L 148.00 222.00 L 148.00 222.00 L 109.10 203.96 L 126.56 150.25 L 168.63 158.52 L 168.63 158.52 L 147.76 121.06 L 193.45 87.87 L 222.63 119.29 Z" fill="url(#gg)" opacity="0.95"/>
+
+  <!-- Hub cutout -->
+  <circle cx="256" cy="222" r="70" fill="url(#bg)"/>
+
+  <!-- Nozzle -->
+  <path d="M 235 170 L 277 170 L 277 216 L 277 216 L 262 244 L 250 244 L 235 216 L 235 216 Z" fill="white" opacity="0.95"/>
+
+  <!-- Filament drop -->
+  <circle cx="256" cy="256" r="7" fill="#C4D600"/>
+
+  <!-- Circuit traces left -->
+  <polyline points="72,388 72,420 112,420" fill="none" stroke="#C4D600" stroke-width="3" stroke-opacity="0.6" stroke-linejoin="round"/>
+  <circle cx="112" cy="420" r="5" fill="#C4D600" fill-opacity="0.7"/>
+  <line x1="130" y1="402" x2="162" y2="402" stroke="#C4D600" stroke-width="2.5" stroke-opacity="0.4"/>
+  <circle cx="162" cy="402" r="4" fill="#C4D600" fill-opacity="0.5"/>
+
+  <!-- Circuit traces right -->
+  <polyline points="440,388 440,420 400,420" fill="none" stroke="#C4D600" stroke-width="3" stroke-opacity="0.6" stroke-linejoin="round"/>
+  <circle cx="400" cy="420" r="5" fill="#C4D600" fill-opacity="0.7"/>
+  <line x1="382" y1="402" x2="350" y2="402" stroke="#C4D600" stroke-width="2.5" stroke-opacity="0.4"/>
+  <circle cx="350" cy="402" r="4" fill="#C4D600" fill-opacity="0.5"/>
+
+  <!-- SII -->
+  <text x="256" y="478" text-anchor="middle"
+    font-family="Arial,Helvetica,sans-serif"
+    font-weight="900" font-size="68" letter-spacing="8"
+    fill="white" opacity="0.92">SII</text>
+</svg>
