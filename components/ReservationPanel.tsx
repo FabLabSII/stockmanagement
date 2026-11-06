@@ -2,7 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { Reservation, Machine, TeamMember, ReservationStatus, PrinterStatus, PrintJob, InventoryItem, AppSettings } from '../types';
 import { PRINT_RESULT_LABEL, PrintArchive } from '../services/printerStatus';
-import { canDeletePrintJob, knownProjects, matchesPrintSearch } from '../services/printJobs';
+import { canDeletePrintJob, isCameraPhoto, knownProjects, matchesPrintSearch } from '../services/printJobs';
 import { needsDeduction } from '../services/filamentStock';
 import { matchPrinter } from '../services/printerMatch';
 import PrintJobModal from './PrintJobModal';
@@ -571,7 +571,7 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
                               <span className="inline-flex items-center gap-1.5 max-w-full">
                                 <span className="truncate">{j.job_name || <span className="text-slate-400 italic font-normal">Sans nom</span>}</span>
                                 {!!j.photos?.length && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400 font-normal shrink-0" title={`${j.photos.length} photo(s)`}>
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400 font-normal shrink-0" title={`${j.photos.length} photo(s)${j.photos.some(isCameraPhoto) ? ', dont la photo de fin prise par la caméra' : ''}`}>
                                     <Camera className="w-3 h-3" />{j.photos.length}
                                   </span>
                                 )}

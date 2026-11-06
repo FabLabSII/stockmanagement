@@ -228,6 +228,29 @@ téléchargement), le pont réessaie chaque minute (10 essais), puis une derniè
 indique `📄 fichier lu : … (1 filament(s), roue ×2 · axe, vignette)`.
 Mise en place : `supabase/migrations/20261106150000_print_thumbnails.sql`.
 
+## Photo réelle en fin d'impression
+
+À la fin de chaque impression (terminée, échouée ou annulée), le pont attend 5 s que le plateau finisse
+de descendre, puis prend **une photo du plateau** avec la caméra de l'imprimante : une image du flux vidéo
+local des X1C (`rtsps://<IP>:322/streaming/live/1`, même code d'accès), extraite par ffmpeg. Si l'éclairage
+de la chambre est éteint, il est allumé le temps de la photo puis éteint. La photo est rangée avec les
+photos ajoutées dans FabStock (stockage privé `print-photos`, `camera/<série>/<heure de début>.jpg`) :
+elle apparaît dans la fiche de l'impression (badge « Caméra »), le mail de fin la signale.
+
+Mise en place (une fois) :
+
+1. sur l'écran de **chaque X1C** : Réglages → Réseau (ou Général selon le firmware) → activer
+   **« LAN Only Liveview »** ;
+2. sur le Pi : `sudo apt install ffmpeg` (volontairement non installé par `install.sh`), puis
+   `sudo systemctl restart fabstock-bridge` ;
+3. essai : `python3 /opt/fabstock-bridge/bambu_bridge.py --test-photo --env /etc/fabstock-bridge.env`
+   (avec `sudo`, le fichier de configuration n'étant lisible que par root) → `/tmp/fabstock-photo-*.jpg`.
+
+`--check` indique si ffmpeg est présent et si la caméra de chaque imprimante répond. Le journal indique
+`📷 photo de fin d'impression enregistrée (… Ko)`, ou une seule fois par cause : `caméra inaccessible`.
+Désactiver : `CAMERA_PHOTO=0` dans `/etc/fabstock-bridge.env`. La caméra ne filme que l'intérieur de
+l'imprimante ; les photos ne sont visibles que des utilisateurs connectés à FabStock.
+
 ## Pilotage depuis FabStock : pause, reprise, arrêt, éclairage
 
 Les Admin voient des boutons sous chaque imprimante (tableau de bord et page Machines) :

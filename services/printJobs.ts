@@ -6,6 +6,9 @@ import { metaSearchText, modelTitle, objectsText } from './jobMeta';
 export const PRINT_PHOTOS_BUCKET = 'print-photos';
 export const MAX_PRINT_PHOTOS = 6;
 
+// Photo du plateau prise par la caméra de l'imprimante à la fin de l'impression (pont Raspberry)
+export const isCameraPhoto = (path: string) => path.startsWith('camera/');
+
 // Seules les impressions annulées peuvent être supprimées (règle aussi imposée par la base)
 export const canDeletePrintJob = (job: PrintJob, user: TeamMember) =>
   job.result === 'cancelled' && (user.role === 'Admin' || user.role === 'Membre');
@@ -109,7 +112,10 @@ export const forwardContent = (job: PrintJob, by: string, note = '') => {
   if (job.material) lines.push(`Matière : ${job.material}`);
   if (job.filament_g != null) lines.push(`Filament : ${String(job.filament_g).replace('.', ',')} g`);
   if (job.notes) lines.push(`Remarques : ${job.notes}`);
-  if (job.photos?.length) lines.push(`Photos : ${job.photos.length}, visibles dans FabStock (Réservations → Impressions archivées)`);
+  if (job.photos?.length) {
+    const cam = job.photos.filter(isCameraPhoto).length;
+    lines.push(`Photos : ${job.photos.length}${cam ? ` (dont ${cam === 1 ? 'celle' : cam} de la caméra en fin d'impression)` : ''}, visibles dans FabStock (Réservations → Impressions archivées)`);
+  }
   const msg = note.trim();
   return {
     subject: `${icon} Impression ${word}${piece} — ${job.printer_name}`,

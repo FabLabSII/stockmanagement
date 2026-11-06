@@ -8,7 +8,9 @@ Tourne en permanence sur un Raspberry Pi branché au réseau du lycée :
   • rafraîchit chaque ligne au moins toutes les HEARTBEAT_S secondes : si `updated_at`
     vieillit, FabStock sait que le pont est hors ligne ;
   • lit dès son démarrage le fichier .3mf de chaque impression (FTPS local, port 990) : vignette du
-    plateau (stockage Supabase print-thumbnails), objets, titre, filament prévu.
+    plateau (stockage Supabase print-thumbnails), objets, titre, filament prévu ;
+  • photographie le plateau à la fin de chaque impression (caméra, RTSPS local port 322, ffmpeg) :
+    stockage Supabase print-photos, avec les photos ajoutées dans FabStock.
 
 Aucun compte ni token Bambu : seulement l'IP et le code d'accès affichés sur l'imprimante.
 
@@ -26,6 +28,9 @@ Configuration : variables d'environnement (fichier /etc/fabstock-bridge.env via 
     HTTPS_PROXY=...     si le réseau du lycée impose un proxy (lu par requests)
     EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, EMAILJS_PRIVATE_KEY
                         mail en fin / échec d'impression (vides : notifications désactivées)
+    CAMERA_PHOTO=1      photo réelle du plateau en fin d'impression (caméra, option « LAN Only Liveview »
+                        de l'imprimante, ffmpeg requis) ; 0 pour la désactiver. CAMERA_DELAY_S=5 : attente
+                        après la fin (plateau qui descend)
     NOTIFY_ROLES=Admin  rôles prévenus (séparés par des virgules), ainsi que la personne qui a réservé
                         l'imprimante (NOTIFY_RESERVER=0 pour ne pas la prévenir). Les Admin transfèrent
                         ensuite le mail depuis FabStock à d'autres personnes s'ils le souhaitent.
@@ -35,6 +40,7 @@ Usage :
     python3 bambu_bridge.py --check    # diagnostic réseau et configuration, puis quitte
     python3 bambu_bridge.py --check --env /etc/fabstock-bridge.env
     python3 bambu_bridge.py --test-email --env /etc/fabstock-bridge.env   # mail d'essai aux admins
+    python3 bambu_bridge.py --test-photo --env /etc/fabstock-bridge.env   # photo d'essai → /tmp/fabstock-photo-*.jpg
 """
 
 import ftplib
@@ -42,15 +48,18 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import ssl
+import subprocess
 import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import datetime, timezone, timedelta
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import paho.mqtt.client as mqtt
@@ -104,6 +113,10 @@ CONTROL_COMMANDS = ("pause", "resume", "stop", "light_on", "light_off")
 # tant qu'il n'est pas lisible (impression Cloud encore en téléchargement…), 10 essais au plus
 FILE_RETRY_S = 60
 FILE_MAX_TRIES = 10
+# Photo réelle du plateau à la fin de chaque impression (caméra de l'imprimante, flux local RTSPS)
+CAMERA_PHOTO = os.environ.get("CAMERA_PHOTO", "1") != "0"
+CAMERA_PORT = int(os.environ.get("BAMBU_CAMERA_PORT", "322"))
+CAMERA_DELAY_S = float(os.environ.get("CAMERA_DELAY_S", "5"))   # laisse le plateau finir de descendre
 
 
 def log(msg: str):
@@ -842,7 +855,10 @@ class Supabase:
         "job_meta": "20261106150000_print_thumbnails.sql (vignette et objets non archivés d'ici là)",
     }
     THUMBS_BUCKET = "print-thumbnails"
-    THUMBS_RETRY_S = 3600
+    PHOTOS_BUCKET = "print-photos"
+    BUCKET_MIGRATIONS = {THUMBS_BUCKET: "20261106150000_print_thumbnails.sql (vignettes non publiées",
+                         PHOTOS_BUCKET: "20261104120000_print_jobs.sql (photos de fin d'impression non enregistrées"}
+    BUCKET_RETRY_S = 3600
 
     def __init__(self, url: str, key: str):
         self.url = url.rstrip("/")
@@ -855,7 +871,7 @@ class Supabase:
         })
         self.missing_columns: set[str] = set()
         self.missing_job_columns: set[str] = set()
-        self.thumbs_retry_at = 0.0   # stockage des vignettes absent : nouvel essai une heure plus tard
+        self.bucket_retry_at: dict[str, float] = {}   # stockage absent : nouvel essai une heure plus tard
 
     @property
     def filaments_column(self) -> bool:
@@ -900,24 +916,30 @@ class Supabase:
             return
         r.raise_for_status()
 
-    def upload_thumbnail(self, path: str, png: bytes, now: float | None = None) -> bool:
-        """Envoie la vignette d'une impression au stockage privé print-thumbnails (remplacée si elle existe).
-        Renvoie True si elle est enregistrée."""
+    def upload_file(self, bucket: str, path: str, data: bytes, content_type: str, now: float | None = None) -> bool:
+        """Envoie un fichier au stockage Supabase (remplacé s'il existe). Renvoie True s'il est enregistré."""
         now = time.monotonic() if now is None else now
-        if now < self.thumbs_retry_at:
+        if now < self.bucket_retry_at.get(bucket, 0.0):
             return False
-        r = self.session.post(f"{self.url}/storage/v1/object/{self.THUMBS_BUCKET}/{path}", data=png,
-                              headers={"Content-Type": "image/png", "x-upsert": "true"}, timeout=20)
+        r = self.session.post(f"{self.url}/storage/v1/object/{bucket}/{path}", data=data,
+                              headers={"Content-Type": content_type, "x-upsert": "true"}, timeout=30)
         if r.ok:
             return True
         if "bucket not found" in r.text.lower():
-            self.thumbs_retry_at = now + self.THUMBS_RETRY_S
-            log("ℹ️  Stockage print-thumbnails absent : appliquer la migration "
-                "supabase/migrations/20261106150000_print_thumbnails.sql (vignettes non publiées ; "
-                "nouvelle vérification dans une heure)")
+            self.bucket_retry_at[bucket] = now + self.BUCKET_RETRY_S
+            log(f"ℹ️  Stockage {bucket} absent : appliquer la migration supabase/migrations/"
+                f"{self.BUCKET_MIGRATIONS.get(bucket, '… (')} ; nouvelle vérification dans une heure)")
             return False
-        log(f"⚠️  Vignette non enregistrée ({r.status_code}) : {r.text.strip()[:200]}")
+        log(f"⚠️  {path} non enregistré dans {bucket} ({r.status_code}) : {r.text.strip()[:200]}")
         return False
+
+    def upload_thumbnail(self, path: str, png: bytes, now: float | None = None) -> bool:
+        """Vignette d'une impression → stockage privé print-thumbnails."""
+        return self.upload_file(self.THUMBS_BUCKET, path, png, "image/png", now)
+
+    def upload_photo(self, path: str, jpeg: bytes, now: float | None = None) -> bool:
+        """Photo de fin d'impression → stockage privé print-photos (avec les photos ajoutées dans FabStock)."""
+        return self.upload_file(self.PHOTOS_BUCKET, path, jpeg, "image/jpeg", now)
 
     access_codes_table = True
     access_codes_retry_at = 0.0
@@ -1077,6 +1099,9 @@ def format_event(event: dict, reservation: dict | None = None) -> dict:
         lines.append(f"Fin : {fmt(event['ended'])}")
     if format_filaments(event.get("filaments") or []):
         lines.append(format_filaments(event["filaments"]))
+    if event.get("photo"):
+        lines.append("Photo : prise par la caméra de l'imprimante à la fin, visible dans FabStock "
+                     "(Réservations → Impressions archivées → fiche de l'impression)")
     if reservation:
         classe = f" ({reservation['reservedClass']})" if reservation.get("reservedClass") else ""
         lines += [f"Réservation : {reservation.get('reservedBy', '')}{classe}",
@@ -1125,6 +1150,7 @@ def archive_row(event: dict, reservation: dict | None) -> dict:
         **({"notes": f"Impression arrêtée depuis FabStock par {event['stopped_by']}."} if event.get("stopped_by") else {}),
         **filament_columns(event.get("filaments")),
         **({"job_meta": event["meta"]} if event.get("meta") else {}),
+        **({"photos": [event["photo"]]} if event.get("photo") else {}),
     }
 
 
@@ -1222,6 +1248,105 @@ class JobFiles:
         return {"filaments": content["filaments"], "meta": meta, "object_ids": content["object_ids"], "path": path}
 
 
+# ─── Caméra : photo réelle en fin d'impression ────────────────────────────────
+
+CAMERA_TIMEOUT_S = 40
+LIGHT_WAIT_S = 2                 # éclairage allumé pour la photo : le temps que l'image s'adapte
+PHOTO_MAX_BYTES = 4_500_000      # limite du stockage print-photos : 5 Mo
+JPEG_MAGIC = b"\xff\xd8\xff"
+
+
+def camera_url(ip: str, code: str) -> str:
+    """Flux vidéo local des X1C (option « LAN Only Liveview » de l'imprimante)."""
+    return f"rtsps://bblp:{quote(code, safe='')}@{ip}:{CAMERA_PORT}/streaming/live/1"
+
+
+def ffmpeg_command(url: str, ffmpeg: str = "ffmpeg") -> list[str]:
+    """Une seule image nette (première image clé), 1600 px de large au plus, JPEG sur la sortie standard.
+    Un seul fil de décodage : le service est limité à 150 Mo de mémoire, ffmpeg compris."""
+    return [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+            "-rtsp_transport", "tcp", "-threads", "1", "-skip_frame", "nokey", "-i", url,
+            "-an", "-frames:v", "1", "-vf", "scale='min(1600,iw)':-2", "-q:v", "3", "-f", "mjpeg", "pipe:1"]
+
+
+class Camera:
+    """Photo réelle du plateau à la fin de chaque impression : une image du flux vidéo local de
+    l'imprimante (RTSPS, port 322), extraite par ffmpeg. L'éclairage de la chambre est allumé le temps
+    de la photo s'il était éteint. Désactivée par CAMERA_PHOTO=0, ou si ffmpeg n'est pas installé."""
+
+    def __init__(self, printers: dict[str, dict], clients: dict | None = None, states: dict | None = None,
+                 enabled: bool = CAMERA_PHOTO, run=subprocess.run, which=shutil.which, sleep=time.sleep,
+                 delay: float = CAMERA_DELAY_S):
+        self.printers, self.clients, self.states = printers, clients or {}, states or {}
+        self.enabled, self.run, self.sleep, self.delay = enabled, run, sleep, delay
+        self.ffmpeg = which("ffmpeg") if enabled else None
+        self.warned: set[str] = set()   # problèmes déjà signalés : une ligne de journal par cause et par imprimante
+        self.seq = 0
+
+    def status(self) -> str:
+        if not self.enabled:
+            return "désactivée (CAMERA_PHOTO=0)"
+        return "activée" if self.ffmpeg else "désactivée : ffmpeg absent (sudo apt install ffmpeg)"
+
+    def _warn(self, key: str, msg: str):
+        if key not in self.warned:
+            self.warned.add(key)
+            log(msg)
+
+    def _light(self, serial: str, command: str):
+        client = self.clients.get(serial)
+        if client is not None:
+            self.seq += 1   # identifiant hors « fabstock-… » : pas d'accusé de réception attendu
+            client.publish(f"device/{serial}/request", json.dumps(build_command(command, f"photo-{self.seq}")), qos=1)
+
+    def _light_needed(self, serial: str) -> bool:
+        """Éclairage de la chambre éteint (et imprimante connectée) : à allumer pour la photo."""
+        state, client = self.states.get(serial), self.clients.get(serial)
+        return bool(state and client is not None and client.is_connected() and state.light() == "off")
+
+    def snapshot(self, serial: str, name: str) -> bytes | None:
+        """Photo JPEG du plateau maintenant, ou None (caméra inaccessible, ffmpeg absent…)."""
+        printer = self.printers.get(serial)
+        if not self.enabled or not printer:
+            return None
+        if not self.ffmpeg:
+            self._warn("ffmpeg", "📷 Photo de fin d'impression désactivée : ffmpeg absent (sudo apt install ffmpeg)")
+            return None
+        code = printer.get("code") or ""
+        hide = lambda text: text.replace(quote(code, safe=""), "****").replace(code, "****") if code else text
+        light = self._light_needed(serial)
+        if light:
+            self._light(serial, "light_on")
+        self.sleep(max(self.delay, LIGHT_WAIT_S if light else 0))
+        try:
+            r = self.run(ffmpeg_command(camera_url(printer["ip"], code), self.ffmpeg),
+                         capture_output=True, timeout=CAMERA_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            self._warn(f"{serial}:timeout", f"⚠️  [{name}] caméra : aucune image en {CAMERA_TIMEOUT_S} s — option "
+                       "« LAN Only Liveview » activée sur l'imprimante ? (signalé une seule fois)")
+            return None
+        except OSError as e:
+            self._warn(f"{serial}:os", f"⚠️  [{name}] caméra : ffmpeg impossible à lancer ({hide(str(e))})")
+            return None
+        finally:
+            if light:
+                self._light(serial, "light_off")
+        image = r.stdout or b""
+        if r.returncode != 0 or not image.startswith(JPEG_MAGIC):
+            detail = (r.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+            why = hide(detail[-1])[:200] if detail else ("arrêté par le système (mémoire ?)" if r.returncode < 0
+                                                         else f"code {r.returncode}")
+            self._warn(f"{serial}:fail", f"⚠️  [{name}] caméra inaccessible ({why}) — activer « LAN Only Liveview » "
+                       "sur l'écran de l'imprimante (signalé une seule fois)")
+            return None
+        if len(image) > PHOTO_MAX_BYTES:
+            self._warn(f"{serial}:size", f"⚠️  [{name}] photo trop lourde ({len(image) // 1000} Ko) : non enregistrée")
+            return None
+        # Caméra de nouveau accessible : un futur problème sera de nouveau signalé
+        self.warned = {k for k in self.warned if not k.startswith(f"{serial}:")}
+        return image
+
+
 class Notifier:
     def __init__(self, supabase: Supabase, env=os.environ):
         self.supabase = supabase
@@ -1231,6 +1356,20 @@ class Notifier:
         self.private = env.get("EMAILJS_PRIVATE_KEY", "").strip()
         self.enabled = bool(self.service and self.template and self.public)
         self.files: JobFiles | None = None   # fichier de chaque impression (lu au démarrage, sinon à la fin)
+        self.camera: Camera | None = None    # photo réelle du plateau en fin d'impression
+
+    def photo(self, event: dict) -> str | None:
+        """Photo du plateau prise maintenant et enregistrée dans print-photos : chemin, ou None."""
+        if not self.camera or not event.get("key") or not self.supabase:
+            return None
+        image = self.camera.snapshot(event["serial"], event["name"])
+        if not image:
+            return None
+        path = f"camera/{event['key']}.jpg"
+        if not self.supabase.upload_photo(path, image):
+            return None
+        log(f"📷 [{event['name']}] photo de fin d'impression enregistrée ({max(1, len(image) // 1000)} Ko)")
+        return path
 
     def job_file(self, event: dict) -> dict | None:
         if not self.files:
@@ -1266,6 +1405,10 @@ class Notifier:
             return self.notify_auth(event)
         label = {"finished": "terminée", "failed": "échouée", "cancelled": "annulée"}[event["kind"]]
         log(f"🔔 [{event['name']}] impression {label}{' : ' + event['file'] if event['file'] else ''}")
+        try:   # photo d'abord : au plus près de la fin ; jamais bloquante
+            event["photo"] = self.photo(event)
+        except Exception as e:
+            log(f"⚠️  [{event['name']}] photo de fin d'impression impossible : {e}")
         job_file = None
         try:   # ne jamais perdre l'archive ni le mail à cause du fichier ou du calcul du filament
             job_file = self.job_file(event)
@@ -1526,8 +1669,10 @@ def run(printers: list[dict], supabase: Supabase, stop: threading.Event, notifie
 
     commander = Commander(supabase, states, clients, printers)
     files = JobFiles(supabase, {p["serial"]: p for p in printers}, states)   # mêmes objets : code d'accès à jour
+    camera = Camera({p["serial"]: p for p in printers}, clients, states)
+    log(f"📷 Photo de fin d'impression : {camera.status()}")
     if notifier:
-        notifier.files = files
+        notifier.files, notifier.camera = files, camera
     last_poll, last_codes, last_commands, last_states, last_spools = 0.0, time.monotonic(), 0.0, {}, {}
     try:
         while not stop.is_set():
@@ -1606,6 +1751,15 @@ def check(printers: list[dict], supabase: Supabase | None) -> bool:
             print(f"   ✅ {p['name']} ({p['ip']}) joignable")
         except OSError as e:
             print(f"   ❌ {p['name']} ({p['ip']}) injoignable : {e}"); ok = False
+    print("── Caméra (photo de fin d'impression, port %d)" % CAMERA_PORT)
+    camera = Camera({p["serial"]: p for p in printers})
+    print(f"   {'✅' if camera.enabled and camera.ffmpeg else '⚪'} {camera.status()}")
+    for p in printers:
+        try:
+            socket.create_connection((p["ip"], CAMERA_PORT), timeout=5).close()
+            print(f"   ✅ {p['name']} : caméra joignable — essai : python3 bambu_bridge.py --test-photo --env …")
+        except OSError:
+            print(f"   ⚪ {p['name']} : caméra fermée — activer « LAN Only Liveview » sur l'écran de l'imprimante")
     print("── Notifications (EmailJS)")
     notifier = Notifier(supabase) if supabase else None
     if not notifier or not notifier.enabled:
@@ -1645,6 +1799,26 @@ def test_email(supabase: Supabase) -> bool:
     return ok
 
 
+def test_photo(printers: list[dict], out_dir: str = "/tmp") -> bool:
+    """Prend une photo avec la caméra de chaque imprimante et l'enregistre localement (rien n'est envoyé)."""
+    camera = Camera({p["serial"]: p for p in printers}, delay=0)
+    if not camera.ffmpeg:
+        print(f"❌ Photo impossible : {camera.status()}")
+        return False
+    ok = True
+    for p in printers:
+        image = camera.snapshot(p["serial"], p["name"])
+        if image:
+            path = os.path.join(out_dir, f"fabstock-photo-{re.sub(r'[^A-Za-z0-9]+', '-', p['name']).strip('-')}.jpg")
+            with open(path, "wb") as f:
+                f.write(image)
+            print(f"   ✅ {p['name']} : {path} ({len(image) // 1000} Ko)")
+        else:
+            print(f"   ❌ {p['name']} : aucune image (voir le message ci-dessus)")
+            ok = False
+    return ok
+
+
 def main():
     printers = load_printers()
     url, key = os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SERVICE_KEY", "")
@@ -1656,6 +1830,8 @@ def main():
         sys.exit(0 if test_email(supabase) else 1)
     if "--check" in sys.argv:
         sys.exit(0 if check(printers, supabase) else 1)
+    if "--test-photo" in sys.argv:
+        sys.exit(0 if test_photo(printers) else 1)
     if supabase is None or not printers:
         raise SystemExit("❌ Configuration incomplète — lancez avec --check pour le détail")
 

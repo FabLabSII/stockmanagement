@@ -16,6 +16,10 @@ fi
 echo "📦 Dépendances (paquets Debian, pas de pip)…"
 apt-get update -qq
 apt-get install -y -qq python3 python3-paho-mqtt python3-requests >/dev/null
+if ! command -v ffmpeg >/dev/null; then
+  # Volontairement non installé ici (paquet volumineux) : à installer à la main si l'on veut la photo
+  echo "ℹ️  ffmpeg absent : pas de photo de fin d'impression. Pour l'activer : sudo apt install ffmpeg"
+fi
 
 echo "📁 Script → $APP_DIR"
 install -d -m 755 "$APP_DIR"

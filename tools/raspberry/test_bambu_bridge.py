@@ -903,5 +903,175 @@ class ThumbnailStorage(unittest.TestCase):
         self.assertIn("ams", sent2[1][0])
 
 
+# ─── Caméra : photo réelle en fin d'impression ────────────────────────────────
+
+JPEG = b"\xff\xd8\xff\xe0" + b"photo"
+
+
+class Proc:
+    def __init__(self, code=0, out=b"", err=b""): self.returncode, self.stdout, self.stderr = code, out, err
+
+
+def camera(results, light=None, connected=True, enabled=True, ffmpeg="/usr/bin/ffmpeg"):
+    """Caméra avec ffmpeg imité : `results` = réponses successives (Proc ou exception)."""
+    p = printer()
+    if light:
+        p.merge({"gcode_state": "FINISH", "lights_report": [{"node": "chamber_light", "mode": light}]}, 1, wall=T0)
+    client, calls, sleeps = FakeClient(connected), [], []
+    def run(cmd, capture_output, timeout):
+        calls.append(cmd)
+        r = results.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    cam = b.Camera({p.serial: {"ip": "192.0.2.5", "code": "AB12cd34"}}, {p.serial: client}, {p.serial: p},
+                   enabled=enabled, run=run, which=lambda name: ffmpeg, sleep=sleeps.append, delay=5)
+    return cam, client, calls, sleeps
+
+
+class CameraPhoto(unittest.TestCase):
+    def test_commande_ffmpeg(self):
+        url = b.camera_url("192.0.2.5", "AB12cd34")
+        self.assertEqual(url, "rtsps://bblp:AB12cd34@192.0.2.5:322/streaming/live/1")
+        cmd = b.ffmpeg_command(url, "/usr/bin/ffmpeg")
+        self.assertEqual(cmd[0], "/usr/bin/ffmpeg")
+        self.assertLess(cmd.index("-skip_frame"), cmd.index("-i"))          # image clé : photo nette
+        self.assertLess(cmd.index("-threads"), cmd.index("-i"))             # un seul fil : mémoire limitée
+        self.assertEqual(cmd[cmd.index("-frames:v") + 1], "1")
+        self.assertEqual(cmd[-3:], ["-f", "mjpeg", "pipe:1"])
+        self.assertIn("%2F", b.camera_url("ip", "a/b"))                     # code d'accès échappé
+
+    def test_photo_prise(self):
+        cam, client, calls, sleeps = camera([Proc(out=JPEG)], light="on")
+        self.assertEqual(cam.snapshot("A1SERIAL", "X1C"), JPEG)
+        self.assertEqual(calls[0][calls[0].index("-i") + 1], "rtsps://bblp:AB12cd34@192.0.2.5:322/streaming/live/1")
+        self.assertEqual(sleeps, [5])                                        # plateau qui finit de descendre
+        self.assertEqual(client.sent, [])                                    # éclairage déjà allumé : rien à faire
+
+    def test_eclairage_allume_le_temps_de_la_photo(self):
+        cam, client, calls, _ = camera([Proc(out=JPEG)], light="off")
+        cam.snapshot("A1SERIAL", "X1C")
+        modes = [m["system"]["led_mode"] for _, m in client.sent]
+        self.assertEqual(modes, ["on", "off"])
+        self.assertTrue(all(not m["system"]["sequence_id"].startswith("fabstock-") for _, m in client.sent))
+
+    def test_eclairage_remis_meme_en_cas_d_echec(self):
+        cam, client, _, _ = camera([b.subprocess.TimeoutExpired("ffmpeg", 40)], light="off")
+        self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
+        self.assertEqual([m["system"]["led_mode"] for _, m in client.sent], ["on", "off"])
+
+    def test_imprimante_deconnectee_eclairage_inchange(self):
+        cam, client, _, _ = camera([Proc(out=JPEG)], light="off", connected=False)
+        self.assertEqual(cam.snapshot("A1SERIAL", "X1C"), JPEG)
+        self.assertEqual(client.sent, [])
+
+    def test_camera_inaccessible_signalee_une_fois_sans_le_code(self):
+        err = b"rtsps://bblp:AB12cd34@192.0.2.5:322/streaming/live/1: Connection refused\n"
+        cam, _, calls, _ = camera([Proc(1, err=err), Proc(1, err=err), Proc(out=JPEG), Proc(1, err=err)])
+        logs = []
+        old, b.log = b.log, logs.append
+        try:
+            self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
+            self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
+            self.assertEqual(len(logs), 1)                                   # une seule ligne par cause
+            self.assertNotIn("AB12cd34", logs[0])                            # code d'accès masqué
+            self.assertIn("****", logs[0])
+            self.assertIn("LAN Only Liveview", logs[0])
+            self.assertEqual(cam.snapshot("A1SERIAL", "X1C"), JPEG)          # de nouveau accessible…
+            cam.snapshot("A1SERIAL", "X1C")
+            self.assertEqual(len(logs), 2)                                   # … un nouveau problème est signalé
+        finally:
+            b.log = old
+
+    def test_reponse_qui_n_est_pas_une_image(self):
+        cam, *_ = camera([Proc(0, out=b"<html>"), Proc(-9)])
+        self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
+        logs = []
+        old, b.log = b.log, logs.append
+        try:
+            cam.warned.clear()
+            self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
+            self.assertIn("mémoire", logs[0])                                # tué par la limite du service
+        finally:
+            b.log = old
+
+    def test_photo_trop_lourde(self):
+        cam, *_ = camera([Proc(out=JPEG + b"0" * b.PHOTO_MAX_BYTES)])
+        self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
+
+    def test_sans_ffmpeg_ou_desactivee(self):
+        cam, _, calls, _ = camera([], ffmpeg=None)
+        self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
+        self.assertIn("ffmpeg absent", cam.status())
+        cam, _, calls, _ = camera([], enabled=False)
+        self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
+        self.assertEqual((calls, cam.status()), ([], "désactivée (CAMERA_PHOTO=0)"))
+        cam, _, calls, _ = camera([])
+        self.assertIsNone(cam.snapshot("INCONNUE", "?"))                    # imprimante non configurée
+        self.assertEqual(calls, [])
+
+
+class FakeStorageWithPhotos(FakeStorage):
+    def __init__(self, ok=True, photo_ok=True): super().__init__(ok); self.photos, self.photo_ok = [], photo_ok
+    def upload_photo(self, path, jpeg): self.photos.append((path, jpeg)); return self.photo_ok
+
+
+class EndPhoto(unittest.TestCase):
+    def finished(self, kind="FINISH"):
+        p = printer()
+        running(p, gcode_start_time="1762430000")
+        p.merge({"gcode_state": kind}, 3, wall=T0 + 3600)
+        return p, p.pop_events()[0]
+
+    def notifier(self, storage, results):
+        cam, *_ = camera(results)
+        n = b.Notifier(storage, env={})
+        n.camera = cam
+        return n
+
+    def test_photo_archivee_et_annoncee(self):
+        storage = FakeStorageWithPhotos()
+        _, e = self.finished()
+        self.notifier(storage, [Proc(out=JPEG)]).notify(e)
+        self.assertEqual(storage.photos, [("camera/A1SERIAL/1762430000.jpg", JPEG)])
+        self.assertEqual(storage.rows[0]["photos"], ["camera/A1SERIAL/1762430000.jpg"])
+        self.assertIn("Photo : prise par la caméra", b.format_event(e)["details"])
+
+    def test_photo_aussi_en_cas_d_echec(self):
+        storage = FakeStorageWithPhotos()
+        _, e = self.finished("FAILED")
+        self.notifier(storage, [Proc(out=JPEG)]).notify(e)
+        self.assertEqual(storage.rows[0]["result"], "failed")
+        self.assertEqual(len(storage.rows[0]["photos"]), 1)                 # on voit ce qui a raté
+
+    def test_sans_photo_l_archive_part_quand_meme(self):
+        for storage, results in ((FakeStorageWithPhotos(photo_ok=False), [Proc(out=JPEG)]),
+                                 (FakeStorageWithPhotos(), [Proc(1, err=b"refused")]),
+                                 (FakeStorageWithPhotos(), [RuntimeError("inattendu")])):
+            _, e = self.finished()
+            self.notifier(storage, results).notify(e)
+            self.assertEqual(len(storage.rows), 1)
+            self.assertNotIn("photos", storage.rows[0])
+            self.assertNotIn("Photo :", b.format_event(e)["details"])
+
+    def test_pas_de_photo_pour_une_alerte_de_code(self):
+        storage = FakeStorageWithPhotos()
+        n = self.notifier(storage, [])
+        p = printer()
+        p.set_auth_error(True, wall=T0)
+        n.notify(p.pop_events()[0])
+        self.assertEqual((storage.photos, storage.rows), ([], []))
+
+    def test_stockages_independants(self):
+        class R:
+            def __init__(self, code, text=""): self.status_code, self.text, self.ok = code, text, code < 300
+        sb = b.Supabase("http://x", "k")
+        sent, replies = [], [R(404, "Bucket not found"), R(200)]
+        sb.session.post = lambda url, data, headers, timeout: (sent.append((url, headers["Content-Type"])), replies.pop(0))[1]
+        self.assertFalse(sb.upload_thumbnail("S/1.png", PNG, now=0))
+        self.assertTrue(sb.upload_photo("camera/S/1.jpg", JPEG, now=1))   # vignettes absentes : photos quand même
+        self.assertEqual(sent[1], ("http://x/storage/v1/object/print-photos/camera/S/1.jpg", "image/jpeg"))
+
+
 if __name__ == "__main__":
     unittest.main()

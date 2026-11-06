@@ -8,7 +8,7 @@ import { usedFilaments } from '../services/filamentStock';
 import FilamentDeduction from './FilamentDeduction';
 import { PieceThumb, JobObjects } from './PieceThumb';
 import { modelTitle, plateText, useThumbnailUrls } from '../services/jobMeta';
-import { canDeletePrintJob, canEditPrintJob, canForwardPrintJob, forwardCandidates, forwardContent, sanitizeDetails, MAX_PRINT_PHOTOS } from '../services/printJobs';
+import { canDeletePrintJob, canEditPrintJob, canForwardPrintJob, forwardCandidates, forwardContent, isCameraPhoto, sanitizeDetails, MAX_PRINT_PHOTOS } from '../services/printJobs';
 
 interface PrintJobModalProps {
   job: PrintJob;
@@ -251,8 +251,14 @@ const PrintJobModal: React.FC<PrintJobModalProps> = ({ job, archive, currentUser
                 {photos.map(p => (
                   <div key={p} className="relative group aspect-square rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
                     {urls[p]
-                      ? <a href={urls[p]} target="_blank" rel="noreferrer" title="Ouvrir en grand"><img src={urls[p]} alt="" className="w-full h-full object-cover" /></a>
+                      ? <a href={urls[p]} target="_blank" rel="noreferrer" title="Ouvrir en grand"><img src={urls[p]} alt={isCameraPhoto(p) ? "Photo du plateau prise par la caméra de l'imprimante" : ''} className="w-full h-full object-cover" /></a>
                       : <div className="w-full h-full flex items-center justify-center"><Loader2 className="w-5 h-5 text-slate-300 animate-spin" /></div>}
+                    {isCameraPhoto(p) && (
+                      <span className="absolute bottom-1 left-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-900/70 text-white text-[10px] font-medium pointer-events-none"
+                        title="Prise automatiquement par la caméra de l'imprimante à la fin de l'impression">
+                        <Camera className="w-3 h-3" /> Caméra · fin d'impression
+                      </span>
+                    )}
                     {canEdit && (
                       <button type="button" disabled={!!busy} title="Retirer la photo"
                         onClick={() => run('photo', () => archive.removePhoto(job, p, currentUser.name))}

@@ -100,3 +100,14 @@ describe('liens signés des vignettes', () => {
     expect(await signThumbnails(null, ['S/1.png'])).toEqual({});
   });
 });
+
+describe('photo de la caméra en fin d\'impression', () => {
+  it('reconnue par son chemin et signalée dans le mail transféré', async () => {
+    const { isCameraPhoto } = await import('./printJobs');
+    expect(isCameraPhoto('camera/SER1/1762430000.jpg')).toBe(true);
+    expect(isCameraPhoto('12/1762430000-ab12cd.jpg')).toBe(false);
+    const one = forwardContent(job({ photos: ['camera/SER1/1.jpg', '1/a.jpg'] }), 'Farid').details;
+    expect(one).toContain('Photos : 2 (dont celle de la caméra en fin d\'impression)');
+    expect(forwardContent(job({ photos: ['1/a.jpg'] }), 'Farid').details).toContain('Photos : 1, visibles');
+  });
+});
