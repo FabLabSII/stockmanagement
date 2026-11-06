@@ -1,11 +1,17 @@
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import {
+  DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent, Announcements,
+} from '@dnd-kit/core';
+import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { Machine, MachineStatus, TeamMember, FabLabLocation, PrinterStatus } from '../types';
-import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus, QrCode, BookOpen, KeyRound } from 'lucide-react';
+import { Cpu, AlertTriangle, CheckCircle, PenTool, Plus, X, Search, Pencil, ImagePlus, QrCode, BookOpen, KeyRound, GripHorizontal } from 'lucide-react';
 import MachineDetailModal from './MachineDetailModal';
 import AccessCodeModal from './AccessCodeModal';
 import PrinterControls from './PrinterControls';
 import { matchPrinter } from '../services/printerMatch';
+import { reorderMachines, sortMachines } from '../services/machineOrder';
 import type { CommandOutcome, PrinterCommand } from '../services/printerStatus';
 
 const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
@@ -34,7 +40,29 @@ interface MachineListProps {
   onSetAccessCode?: (serial: string, code: string) => Promise<string | null>;
   /** Pilotage (Admin seulement) : pause, reprise, arrêt, éclairage */
   onPrinterCommand?: (serial: string, command: PrinterCommand) => Promise<CommandOutcome>;
+  /** Glisser-déposer : enregistre les fiches dont le rang a changé */
+  onReorderMachines?: (changed: Machine[]) => void;
 }
+
+// Carte déplaçable : la poignée (en haut, au centre) déclenche le glisser-déposer ; le reste de la carte
+// garde ses boutons. Au clavier : Tab jusqu'à la poignée, Espace, flèches, Espace.
+const SortableCard: React.FC<{ id: string; label: string; disabled: boolean; children: (handle: React.ReactNode) => React.ReactNode }> = ({ id, label, disabled, children }) => {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id, disabled });
+  const handle = disabled ? null : (
+    <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners}
+      aria-label={`Déplacer ${label}`} title="Glisser pour changer l'ordre"
+      className="absolute top-1.5 left-1/2 -translate-x-1/2 z-10 px-2 py-0.5 rounded-md bg-white/90 border border-slate-200 text-slate-400 hover:text-slate-700 shadow-sm cursor-grab active:cursor-grabbing touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+      <GripHorizontal className="w-4 h-4" />
+    </button>
+  );
+  return (
+    <div ref={setNodeRef} data-testid={`machine-card-${id}`}
+      style={{ transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 30 : undefined, position: 'relative' }}
+      className={isDragging ? 'opacity-90 [&>div]:shadow-2xl [&>div]:ring-2 [&>div]:ring-indigo-400' : ''}>
+      {children(handle)}
+    </div>
+  );
+};
 
 const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
   const reader = new FileReader();
@@ -55,7 +83,7 @@ const resizeImage = (file: File, callback: (dataUrl: string) => void) => {
 };
 
 const MachineList: React.FC<MachineListProps> = ({
-  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, onShowQR, currentUser, printerStatuses = [], onSetAccessCode, onPrinterCommand
+  machines, onAddMachine, onDeleteMachine, onRequestMaintenance, onEditMachine, onShowQR, currentUser, printerStatuses = [], onSetAccessCode, onPrinterCommand, onReorderMachines
 }) => {
   const [codePrinter, setCodePrinter] = useState<PrinterStatus | null>(null);
   const canSetCode = currentUser.role === 'Admin' && !!onSetAccessCode;
@@ -67,10 +95,33 @@ const MachineList: React.FC<MachineListProps> = ({
     location: FabLabLocation.TLE,
   });
 
-  const filteredMachines = machines.filter(m =>
+  const orderedMachines = useMemo(() => sortMachines(machines), [machines]);
+  const filteredMachines = orderedMachines.filter(m =>
     m.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     m.model.toLowerCase().includes(searchTerm.toLowerCase())
   );
+  // Réordonner : gestion du stock, sur la liste complète (pas pendant une recherche)
+  const canManageOrder = currentUser.canManageStock && !!onReorderMachines && machines.length > 1;
+  const canReorder = canManageOrder && !searchTerm.trim();
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const nameOf = (id: string | number) => machines.find(m => m.id === id)?.name ?? '';
+  const position = (id: string | number) => orderedMachines.findIndex(m => m.id === id) + 1;
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `${nameOf(active.id)} saisie, position ${position(active.id)} sur ${machines.length}.`,
+    onDragOver: ({ active, over }) => !over ? `${nameOf(active.id)} hors de la liste.`
+      : over.id === active.id ? `${nameOf(active.id)}, position ${position(active.id)} sur ${machines.length}.`
+      : `${nameOf(active.id)} à la place de ${nameOf(over.id)}.`,
+    onDragEnd: ({ active, over }) => over ? `${nameOf(active.id)} déposée à la place de ${nameOf(over.id)}.` : `${nameOf(active.id)} reposée.`,
+    onDragCancel: ({ active }) => `Déplacement de ${nameOf(active.id)} annulé.`,
+  };
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id || !onReorderMachines) return;
+    const changed = reorderMachines(machines, String(active.id), String(over.id));
+    if (changed.length) onReorderMachines(changed);
+  };
 
   const getStatusColor = (status: MachineStatus) => {
     switch (status) {
@@ -117,6 +168,13 @@ const MachineList: React.FC<MachineListProps> = ({
             Parc Machines
           </h2>
           <p className="text-slate-500 text-sm">Gestion des équipements et suivi d'état.</p>
+          {canManageOrder && (
+            <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1">
+              {canReorder
+                ? <>Glissez une fiche par sa poignée <GripHorizontal className="w-3.5 h-3.5" aria-hidden="true" /> pour changer l'ordre.</>
+                : <>Effacez la recherche pour changer l'ordre des fiches.</>}
+            </p>
+          )}
         </div>
 
         <div className="flex gap-3">
@@ -142,6 +200,9 @@ const MachineList: React.FC<MachineListProps> = ({
         </div>
       </div>
 
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}
+        accessibility={{ announcements, screenReaderInstructions: { draggable: "Pour déplacer une fiche, appuyez sur Espace, utilisez les flèches, puis Espace pour la déposer ou Échap pour annuler." } }}>
+      <SortableContext items={filteredMachines.map(m => m.id)} strategy={rectSortingStrategy} disabled={!canReorder}>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredMachines.length === 0 && (
           <div className="col-span-3 text-center py-16 text-slate-400">
@@ -150,8 +211,10 @@ const MachineList: React.FC<MachineListProps> = ({
           </div>
         )}
         {filteredMachines.map(machine => (
-          <div key={machine.id}
-            className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden hover:shadow-md transition-shadow flex flex-col group">
+          <SortableCard key={machine.id} id={machine.id} label={machine.name} disabled={!canReorder}>
+          {handle => (
+          <div className="relative h-full bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden hover:shadow-md transition-shadow flex flex-col group">
+            {handle}
 
             {/* Photo ou en-tête couleur */}
             {(machine.images?.[0] || machine.image) ? (
@@ -283,8 +346,12 @@ const MachineList: React.FC<MachineListProps> = ({
               )}
             </div>
           </div>
+          )}
+          </SortableCard>
         ))}
       </div>
+      </SortableContext>
+      </DndContext>
 
       <MachineDetailModal isOpen={!!detailMachine} machine={detailMachine} onClose={() => setDetailMachine(null)} />
 

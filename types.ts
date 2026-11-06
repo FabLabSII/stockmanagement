@@ -95,6 +95,8 @@ export interface Machine {
   technicalSheetUrl?: string;
   notes?: string;
   usageGuide?: string;
+  // Rang d'affichage dans « Parc Machines » (glisser-déposer) ; sans rang : après les autres
+  order?: number;
 }
 
 export enum MaintenanceType {

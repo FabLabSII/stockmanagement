@@ -17,6 +17,7 @@ import LoginScreen from './components/LoginScreen';
 import AIAssistant, { ChatUIMessage, CHAT_WELCOME } from './components/AIAssistant';
 import LoanPanel from './components/LoanPanel';
 import ReservationPanel from './components/ReservationPanel';
+import { nextMachineOrder } from './services/machineOrder';
 import { usePrinterStatuses, usePrintJobs, setPrinterAccessCode, sendPrinterCommand, PrinterCommand } from './services/printerStatus';
 import { isSuperAdmin, canManageMember, protectSuperAdmin } from './services/superAdmin';
 import { configureNotifications } from './services/notificationService';
@@ -232,7 +233,14 @@ const App: React.FC = () => {
     setItems([newItem, ...items]);
   };
 
-  const handleAddMachine = (newMachine: Omit<Machine, 'id'>) => setMachines([...machines, { ...newMachine, id: 'm' + Date.now() }]);
+  const handleAddMachine = (newMachine: Omit<Machine, 'id'>) =>
+    setMachines([...machines, { ...newMachine, id: 'm' + Date.now(), order: nextMachineOrder(machines) }]);
+  // Glisser-déposer dans « Parc Machines » : seul le rang change (ordre interne inchangé : couleurs du calendrier stables)
+  const handleReorderMachines = (changed: Machine[]) => {
+    if (!currentUser?.canManageStock || !changed.length) return;
+    const byId = new Map(changed.map(m => [m.id, m]));
+    setMachines(machines.map(m => byId.get(m.id) ?? m));
+  };
   const handleUpdateMachineDetails = (m: Machine) => setMachines(machines.map(old => old.id === m.id ? m : old));
   const handleDeleteMachine = (id: string) => {
       setConfirmModal({
@@ -427,7 +435,7 @@ const App: React.FC = () => {
             {currentView === 'loans' && <LoanPanel loans={loans} items={items} members={teamMembers} currentUser={currentUser} onAddLoan={handleAddLoan} onReturnLoan={handleReturnLoan} />}
             {currentView === 'reservations' && <ReservationPanel reservations={reservations} machines={machines} members={teamMembers} currentUser={currentUser} onAddReservation={handleAddReservation} onUpdateReservationStatus={handleUpdateReservationStatus} printerStatuses={livePrinterStatuses} printArchive={printArchive} items={items} onApplyItems={handleApplyItems} settings={settings} />}
             {currentView === 'orders' && <OrderPanel items={items} />}
-            {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} onShowQR={setQrMachine} currentUser={currentUser} printerStatuses={livePrinterStatuses} onSetAccessCode={(serial, code) => setPrinterAccessCode(supabase, serial, code)} onPrinterCommand={onPrinterCommand} />}
+            {currentView === 'machines' && <MachineList machines={machines} onAddMachine={handleAddMachine} onDeleteMachine={handleDeleteMachine} onRequestMaintenance={() => setCurrentView('maintenance')} onEditMachine={setEditingMachine} onShowQR={setQrMachine} currentUser={currentUser} printerStatuses={livePrinterStatuses} onSetAccessCode={(serial, code) => setPrinterAccessCode(supabase, serial, code)} onPrinterCommand={onPrinterCommand} onReorderMachines={handleReorderMachines} />}
             {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}
             {currentView === 'team' && <TeamList members={teamMembers} onAddMember={handleAddMember} onUpdateMember={handleUpdateMember} onDeleteMember={handleDeleteMember} onEditMember={setEditingMember} currentUser={currentUser} settings={settings} supabase={supabase} />}
             {currentView === 'scanner' && <ScannerView items={items} machines={machines} onNavigate={setCurrentView} />}
