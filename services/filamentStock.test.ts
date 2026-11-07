@@ -234,6 +234,11 @@ describe('Bobines utilisées (données réelles du 06/11)', () => {
   it('déduction : une seule bobine proposée', () => {
     expect(deductionCandidates(job({ filaments: real })).map(f => f.slot)).toEqual(['A2']);
   });
+  it('impression arrêtée mesurée par le G-code : même règle (le fichier fait foi)', () => {
+    const stopped = [{ ...real[0], used_g: 5.4, source: 'gcode (couche 45/120)' }, real[1]];
+    expect(usedFilaments({ filaments: stopped }).map(f => [f.slot, f.used_g])).toEqual([['A2', 5.4]]);
+    expect(deductionCandidates(job({ filaments: stopped }))[0].used_g).toBe(5.4);
+  });
   it('nom avec la couleur', () => {
     expect(spoolName(real[0])).toBe('PLA bleu');
     expect(spoolName(use())).toBe('PLA Basic rouge');

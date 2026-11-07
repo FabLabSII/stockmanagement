@@ -420,7 +420,7 @@ class Spools(unittest.TestCase):
 class FileUsage(unittest.TestCase):
     def test_lecture_du_3mf(self):
         blob = make_3mf([("PLA", "C12E1F", "12.46", "4.18")])
-        self.assertEqual(b.read_3mf_usage(blob, None), [{"type": "PLA", "color": "C12E1F", "used_g": 12.46, "used_m": 4.18}])
+        self.assertEqual(b.read_3mf_usage(blob, None), [{"id": 1, "type": "PLA", "color": "C12E1F", "used_g": 12.46, "used_m": 4.18}])
 
     def test_plateau_choisi(self):
         blob = make_3mf(None, plates=[(1, [("PLA", "FFFFFF", "5", "1")]), (2, [("PETG", "000000", "30", "10")])])
@@ -1071,6 +1071,175 @@ class EndPhoto(unittest.TestCase):
         self.assertFalse(sb.upload_thumbnail("S/1.png", PNG, now=0))
         self.assertTrue(sb.upload_photo("camera/S/1.jpg", JPEG, now=1))   # vignettes absentes : photos quand même
         self.assertEqual(sent[1], ("http://x/storage/v1/object/print-photos/camera/S/1.jpg", "image/jpeg"))
+
+
+# ─── Filament réellement poussé jusqu'à la couche atteinte (G-code) ──────────
+
+def bambu_gcode(layers=10, per_layer=(100.0, 0.0), second_from=None, purge=20.0):
+    """G-code au format Bambu Studio : démarrage (chargement T0, purge), couches marquées « ; CHANGE_LAYER »
+    puis « M73 L<n> », rétractions, changement de filament (T1) avec purge à partir de la couche `second_from`."""
+    out = ["; HEADER_BLOCK_START", f"; total layer number: {layers}", "; HEADER_BLOCK_END",
+           "M73 P0 R60", "M83", "M620 S0A", "    T0", "M621 S0A",
+           "G92 E0", f"G1 X18 Y1 E{purge} F300 ; ligne de purge"]
+    tool = 0
+    for n in range(1, layers + 1):
+        out += ["; CHANGE_LAYER", f"; Z_HEIGHT: {n * 0.2:.1f}", "G1 E-.8 F1800",
+                f"; layer num/total_layer_count: {n}/{layers}", "; update layer progress", f"M73 L{n}",
+                f"M991 S0 P{n - 1} ;notify layer change", "G1 E.8 F1800"]
+        want = 1 if second_from and n >= second_from else 0
+        if want != tool:
+            out += ["M620 S1A", "T1", "M621 S1A", "; FLUSH_START", "G1 E30 F300", "; FLUSH_END"]
+            tool = want
+        amount = per_layer[1] if tool == 1 else per_layer[0]
+        for k in range(4):   # quatre segments par couche
+            out.append(f"G1 X{k} Y{k} E{amount / 4:.5f} ; WIPE")
+        out.append(f"G2 X1 Y1 I1 J0 E0 ; arc sans filament")
+    out += ["M620 S255", "T255", "M621 S255", "G1 E-5", "M73 P100 R0"]
+    return ("\n".join(out) + "\n").encode()
+
+
+def lines(blob): return __import__("io").BytesIO(blob)
+
+
+class GcodeLayers(unittest.TestCase):
+    def test_couches_et_purge(self):
+        g = b.parse_gcode_layers(lines(bambu_gcode(layers=10)))
+        self.assertEqual(g["count"], 10)
+        # Rétraction écrite avant « M73 L » : 0,8 mm comptés dans la couche précédente (≈ 2 mg)
+        self.assertAlmostEqual(g["layers"][0][0], 20.0, delta=1)     # purge du démarrage
+        self.assertAlmostEqual(g["layers"][5][0], 100.0, delta=1)    # rétraction et retour s'annulent
+        self.assertNotIn(255, {k for seg in g["layers"] for k in seg})  # déchargement final ignoré
+
+    def test_mode_absolu(self):
+        gcode = b"M82\nT0\nG92 E0\nG1 E5\nM73 L1\nG1 X1 E15\nG1 E14.2\nG1 E15\nG92 E0\nM73 L2\nG1 X2 E20\n"
+        self.assertEqual(b.parse_gcode_layers(lines(gcode))["layers"], [{0: 5.0}, {0: 10.0}, {0: 20.0}])
+
+    def test_deux_filaments(self):
+        g = b.parse_gcode_layers(lines(bambu_gcode(layers=10, per_layer=(100.0, 50.0), second_from=6)))
+        self.assertNotIn(1, g["layers"][5])
+        self.assertAlmostEqual(g["layers"][6][1], 30.0 + 50.0, delta=1)   # purge du changement + couche
+        self.assertAlmostEqual(sum(seg.get(1, 0) for seg in g["layers"]), 30 + 5 * 50, delta=1)
+
+    def test_sans_marqueur_m73(self):
+        blob = b"\n".join(l for l in bambu_gcode(layers=3).split(b"\n") if not l.startswith(b"M73 L"))
+        g = b.parse_gcode_layers(lines(blob))
+        self.assertEqual(g["count"], 3)                               # repli sur « ; CHANGE_LAYER »
+
+    def test_sans_changement_de_filament(self):
+        g = b.parse_gcode_layers(lines(b"M83\nG1 E5\nM73 L1\nG1 X1 E2\nM73 L2\nG1 X2 E3\n"))
+        self.assertEqual(g["layers"], [{0: 5.0}, {0: 2.0}, {0: 3.0}])
+
+    def test_reperes_bambu_t1000_t1100_ne_changent_pas_le_filament(self):
+        # Extraits du G-code de démarrage de la X1C : T1000 (repère de la buse), T1100 (repère du lidar)
+        gcode = (b"M83\nM620 S1A\nT1\nM621 S1A\nT1000\nG0 F1200.0 X231 Y15 Z0.2 E0.741\nT1100\n"
+                 b"G1 X235 E2\nT1000 ; change to nozzle space\nG1 X18 E15 ; purge\nM73 L1\nG1 X1 E10\n"
+                 b"M620 S255\nT255\nM621 S255\nG1 E-5\n")
+        g = b.parse_gcode_layers(lines(gcode))
+        self.assertAlmostEqual(g["layers"][0][1], 0.741 + 2 + 15)   # calibration et purge : filament 2
+        self.assertEqual(g["layers"][1], {1: 10.0})                    # après T255 : plus rien de compté
+
+    def test_rien_d_exploitable(self):
+        self.assertIsNone(b.parse_gcode_layers(lines(b"G28\nM104 S200\n")))
+        self.assertIsNone(b.parse_gcode_layers(lines(b"M83\nG1 E5\n")))   # aucune couche repérée
+
+
+class GcodeConsumption(unittest.TestCase):
+    FIL = [{"id": 1, "type": "PLA", "color": "FFFFFF", "used_g": 30.0, "used_m": 10.0}]
+
+    def test_arret_a_mi_hauteur(self):
+        g = b.parse_gcode_layers(lines(bambu_gcode(layers=10, purge=20.0)))   # 20 + 10 × 100 = 1020 mm
+        done, source = b.gcode_consumption(g, self.FIL, 5, 10)
+        # purge + couches 1 à 4 + moitié de la 5e = 470 mm sur 1020
+        self.assertAlmostEqual(done[0]["used_g"], 30 * 470 / 1020, delta=0.05)
+        self.assertEqual(source, "gcode (couche 5/10)")
+
+    def test_multicolore_couleur_jamais_atteinte(self):
+        g = b.parse_gcode_layers(lines(bambu_gcode(layers=10, per_layer=(100.0, 50.0), second_from=8)))
+        fil = self.FIL + [{"id": 2, "type": "PLA", "color": "0A50C8", "used_g": 4.0, "used_m": 1.3}]
+        done, _ = b.gcode_consumption(g, fil, 4, 10)
+        self.assertEqual([f["id"] for f in done], [1])               # le bleu n'a pas encore servi : rien
+        done, _ = b.gcode_consumption(g, fil, 9, 10)
+        blue = next(f for f in done if f["id"] == 2)
+        # bleu : purge (30) + couche 8 (50) + moitié de la 9e (25) = 105 sur 30 + 3 × 50 = 180
+        self.assertAlmostEqual(blue["used_g"], 4.0 * 105 / 180, delta=0.05)
+
+    def test_echec_pendant_le_demarrage(self):
+        g = b.parse_gcode_layers(lines(bambu_gcode(layers=10, purge=20.0)))
+        done, _ = b.gcode_consumption(g, self.FIL, 0, 10)
+        self.assertAlmostEqual(done[0]["used_g"], 30 * 10 / 1020, delta=0.05)   # moitié de la purge
+
+    def test_derniere_couche_depassee(self):
+        g = b.parse_gcode_layers(lines(bambu_gcode(layers=10)))
+        self.assertEqual(b.gcode_consumption(g, self.FIL, 11, 10)[0][0]["used_g"], 30.0)
+
+    def test_calcul_refuse_si_pas_sur(self):
+        g = b.parse_gcode_layers(lines(bambu_gcode(layers=10)))
+        self.assertIsNone(b.gcode_consumption(g, self.FIL, 5, 25))   # autre nombre de couches : autre fichier
+        self.assertIsNone(b.gcode_consumption(g, [{**self.FIL[0], "id": None}], 5, 10))
+        self.assertIsNone(b.gcode_consumption(g, [{**self.FIL[0], "id": 3}], 5, 10))   # T2 jamais utilisé
+        self.assertIsNone(b.gcode_consumption(None, self.FIL, 5, 10))
+        self.assertIsNone(b.gcode_consumption(g, self.FIL, None, 10))  # couche jamais transmise
+
+
+def job_3mf_with_gcode(gcode: bytes, filaments=(("1", "PLA", "FFFFFF", "30", "10"),)):
+    fil = "".join(f'<filament id="{i}" type="{t}" color="#{c}" used_g="{g}" used_m="{m}" />' for i, t, c, g, m in filaments)
+    buf = __import__("io").BytesIO()
+    with __import__("zipfile").ZipFile(buf, "w", __import__("zipfile").ZIP_DEFLATED) as z:
+        z.writestr("Metadata/slice_info.config", f'<config><plate><metadata key="index" value="1"/>{fil}</plate></config>')
+        z.writestr("Metadata/plate_1.gcode", gcode)
+    return buf.getvalue()
+
+
+class StoppedPrint(unittest.TestCase):
+    def setUp(self):
+        self.old = b.fetch_job_file
+
+    def tearDown(self):
+        b.fetch_job_file = self.old
+
+    def stop_at(self, layer, total=10, kind="FAILED", percent=48, report_layer=True, blob=None):
+        blob = blob or job_3mf_with_gcode(bambu_gcode(layers=10, purge=20.0))
+        b.fetch_job_file = lambda *a, **k: (b.read_3mf(blob, None), "/cache/roue.gcode.3mf")
+        p = printer()
+        p.merge({"gcode_state": "PREPARE", "subtask_name": "roue", "layer_num": 120, "total_layer_num": 120}, 1, wall=T0)
+        p.merge({"gcode_state": "RUNNING", **({"layer_num": layer, "total_layer_num": total} if report_layer else {}),
+                 "mc_percent": percent, **ams_report(tray_now="0")}, 2, wall=T0 + 60)
+        p.merge({"gcode_state": kind}, 3, wall=T0 + 600)
+        e = p.pop_events()[0]
+        storage = FakeStorage()
+        n = b.Notifier(storage, env={})
+        n.files = b.JobFiles(storage, {p.serial: {"ip": "ip", "code": "c"}}, {p.serial: p})
+        n.notify(e)
+        return e, storage.rows[0]
+
+    def test_echec_compte_jusqu_a_la_couche_atteinte(self):
+        e, row = self.stop_at(5)
+        self.assertEqual((e["layer"], e["total_layers"]), (5, 10))
+        [f] = row["filaments"]
+        self.assertEqual((f["slot"], f["source"]), ("A1", "gcode (couche 5/10)"))
+        self.assertAlmostEqual(f["used_g"], 30 * 470 / 1020, delta=0.1)
+        self.assertIn("jusqu'à la couche 5/10, d'après le G-code", b.format_event(e)["details"])
+
+    def test_valeur_restee_de_l_impression_precedente_ignoree(self):
+        e, row = self.stop_at(5, report_layer=False)        # aucune couche transmise pendant cette impression
+        self.assertIsNone(e["layer"])
+        self.assertEqual(row["filaments"][0]["source"], "fichier (48 %)")   # repli : prorata de l'avancement
+
+    def test_impression_terminee_grammes_prevus(self):
+        e, row = self.stop_at(10, kind="FINISH", percent=100)
+        self.assertEqual((row["filaments"][0]["used_g"], row["filaments"][0]["source"]), (30.0, "fichier"))
+
+    def test_autre_fichier_repli_sur_le_prorata(self):
+        e, row = self.stop_at(5, total=42)                    # nombre de couches différent du G-code lu
+        self.assertEqual(row["filaments"][0]["source"], "fichier (48 %)")
+
+    def test_gros_fichier_passe_par_le_disque(self):
+        import io, zipfile, tempfile
+        blob = job_3mf_with_gcode(bambu_gcode(layers=10))
+        with tempfile.SpooledTemporaryFile(max_size=16) as f:   # débordement sur disque dès 16 octets
+            f.write(blob); f.seek(0)
+            c = b.read_3mf(f, None)
+        self.assertEqual((c["gcode"]["count"], c["filaments"][0]["used_g"]), (10, 30.0))
 
 
 if __name__ == "__main__":

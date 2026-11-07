@@ -30,6 +30,7 @@ export const AmsSpools: React.FC<{ spools: AmsSpool[] }> = ({ spools }) => (
 
 const SOURCE_LABEL = (source: string | null) =>
   source === 'ams' ? 'estimé d\'après le % de la bobine RFID'
+    : source?.startsWith('gcode') ? `filament réellement poussé jusqu'à la couche ${source.match(/couche (\d+\/\d+)/)?.[1] ?? 'atteinte'} (G-code)`
     : source?.startsWith('fichier') ? `d'après le fichier de l'impression${source.includes('%') ? `, au prorata de l'avancement ${source.slice(source.indexOf('('))}` : ''}`
     : 'non mesuré : à saisir';
 

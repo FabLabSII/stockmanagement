@@ -54,6 +54,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -176,6 +177,8 @@ class PrinterState:
         self.job_used: list[str] = []          # emplacements utilisés pendant l'impression
         self.job_span: dict[str, list[int]] = {}   # avancement (%) au début et à la fin de l'utilisation de chaque emplacement
         self.job_percent = 0                   # avancement maximal observé
+        self.job_layer: int | None = None      # couche en cours (dernière transmise pendant l'impression)
+        self.job_total_layers = 0
         # Fichier de l'impression : clé (chemin de la vignette sans extension), contenu publié (vignette,
         # objets…) de l'impression en cours ou de la dernière imprimée, essais de lecture
         self.job_key: str | None = None
@@ -237,6 +240,16 @@ class PrinterState:
                 self.job_key = f"{re.sub(r'[^A-Za-z0-9]', '', self.serial) or 'imprimante'}/{start}"
                 self.job_meta = None
                 self.file_tries, self.file_next_try, self.file_busy = 0, 0.0, False
+                self.job_layer, self.job_total_layers = None, 0
+            # Couche en cours : lue dans le rapport lui-même (jamais une valeur restée de l'impression précédente)
+            if after in ("RUNNING", "PAUSE", "PAUSED"):
+                try:
+                    if "layer_num" in report:
+                        self.job_layer = max(0, int(report["layer_num"]))
+                    if "total_layer_num" in report:
+                        self.job_total_layers = max(0, int(report["total_layer_num"]))
+                except (TypeError, ValueError):
+                    pass
             if after in ACTIVE_STATES:
                 self._track_job()
             if before in ACTIVE_STATES and after in ("FINISH", "FAILED"):
@@ -244,6 +257,7 @@ class PrinterState:
                 self.job_started = None
                 self.stopped_by = None
                 self.job_slots, self.job_used, self.job_span, self.job_percent = {}, [], {}, 0
+                self.job_layer, self.job_total_layers = None, 0
 
     def _track_job(self):
         """Pendant une impression : bobines au début et à la fin, emplacements utilisés, avancement."""
@@ -284,6 +298,7 @@ class PrinterState:
             "percent": 100 if state == "FINISH" else self.job_percent,
             "gcode_file": d.get("gcode_file") or "", "subtask": d.get("subtask_name") or "",
             "key": self.job_key, "meta": self.job_meta,
+            "layer": self.job_layer, "total_layers": self.job_total_layers,
             # Objets annulés pendant l'impression (identifiants, depuis l'écran ou Bambu Studio)
             "skipped_ids": [str(i) for i in d.get("s_obj") or [] if isinstance(i, (int, str))],
         }
@@ -551,7 +566,9 @@ def parse_plate(xml_bytes: bytes, plate: int | None = None) -> dict:
         if grams is None or meters is None or (grams <= 0 and meters <= 0):
             continue
         color = (f.get("color") or "").lstrip("#")[:6].upper()
-        out["filaments"].append({"type": (f.get("type") or "").strip() or None,
+        fid = _num(f.get("id"))
+        out["filaments"].append({**({"id": int(fid)} if fid is not None else {}),
+                                 "type": (f.get("type") or "").strip() or None,
                                  "color": color if re.fullmatch(r"[0-9A-F]{6}", color) else None,
                                  "used_g": round(grams, 2), "used_m": round(meters, 2)})
     groups: dict[str, dict] = {}
@@ -584,7 +601,8 @@ def parse_model_settings(xml_bytes: bytes, plate: int | None) -> dict:
         pid = _num(md.get("plater_id"))
         if (plate is None and len(plates) == 1) or (pid is not None and int(pid) == plate):
             return {"plate_name": (md.get("plater_name") or "").strip()[:80] or None,
-                    "thumbnail_file": (md.get("thumbnail_file") or "").strip().lstrip("/") or None}
+                    "thumbnail_file": (md.get("thumbnail_file") or "").strip().lstrip("/") or None,
+                    "gcode_file": (md.get("gcode_file") or "").strip().lstrip("/") or None}
     return {}
 
 
@@ -604,14 +622,124 @@ def parse_project_metadata(stream) -> dict:
     return out
 
 
+GCODE_E = re.compile(rb"\sE(-?\d*\.?\d+)")
+GCODE_TOOL = re.compile(rb"T(\d+)")
+GCODE_LAYER = re.compile(rb"M73\s+L(\d+)")
+MAX_TOOLS = 64     # T0…T63 : filaments du fichier
+UNLOAD_TOOL = 255  # T255 : filament déchargé (fin d'impression)
+# T1000, T1100… (G-code de démarrage Bambu) : changements de repère (buse, lidar), pas de filament → ignorés
+
+
+def parse_gcode_layers(stream) -> dict | None:
+    """Filament poussé (mm) par filament (T0, T1… = filaments 1, 2… du fichier) et par couche, d'après le
+    G-code du plateau. Couche 0 = démarrage (purge…) ; couches 1…N repérées par « M73 L<n> » (Bambu Studio,
+    numéro affiché et transmis par l'imprimante), sinon par « ; CHANGE_LAYER ». Rétractions comprises
+    (elles s'annulent avec le retour du filament). Renvoie {"layers": [{outil: mm}, …], "count": N} ou None."""
+    relative, last_e = True, 0.0
+    tool, seen_tool = None, False
+    by_m73: list[dict] = [{}]
+    by_cl: list[dict] = [{}]
+    cur = by_m73[0]
+    for raw in stream:
+        if raw.startswith(b";"):
+            if raw.startswith(b"; CHANGE_LAYER"):
+                by_cl.append({})
+            continue
+        line = raw.split(b";", 1)[0].strip()
+        if not line:
+            continue
+        first = line[:1]
+        if first == b"G":
+            if b"E" not in line:
+                continue
+            cmd = line.split(None, 1)[0]
+            m = GCODE_E.search(line)
+            if not m:
+                continue
+            e = float(m.group(1))
+            if cmd == b"G92":
+                last_e = e
+                continue
+            if cmd not in (b"G1", b"G0", b"G2", b"G3"):
+                continue
+            if relative:
+                d = e
+            else:
+                d, last_e = e - last_e, e
+            if d:
+                key = tool if tool is not None else -1
+                cur[key] = cur.get(key, 0.0) + d
+                seg = by_cl[-1]
+                seg[key] = seg.get(key, 0.0) + d
+        elif first == b"M":
+            cmd = line.split(None, 1)[0]
+            if cmd == b"M83":
+                relative = True
+            elif cmd == b"M82":
+                relative = False
+            elif cmd == b"M73":
+                m = GCODE_LAYER.match(line)
+                if m:
+                    n = int(m.group(1))
+                    while len(by_m73) <= n:
+                        by_m73.append({})
+                    cur = by_m73[n]
+        elif first == b"T":
+            m = GCODE_TOOL.match(line)
+            if m:
+                n = int(m.group(1))
+                if n < MAX_TOOLS:
+                    tool, seen_tool = n, True
+                elif n == UNLOAD_TOOL:
+                    tool = None
+    table = by_m73 if len(by_m73) > 1 else by_cl if len(by_cl) > 1 else None
+    if table is None:
+        return None
+    # Aucun changement de filament : tout est au filament 1 ; sinon, ce qui précède le premier est écarté
+    layers = [{(0 if k == -1 else k): v for k, v in seg.items()} if not seen_tool
+              else {k: v for k, v in seg.items() if k != -1} for seg in table]
+    if not any(v > 0 for seg in layers for v in seg.values()):
+        return None
+    return {"layers": layers, "count": len(layers) - 1}
+
+
+def gcode_consumption(gcode: dict | None, filaments: list[dict], layer: int | None,
+                      total_layers: int = 0) -> tuple[list[dict], str] | None:
+    """Impression arrêtée pendant la couche `layer` : filament réellement poussé jusque-là (couches finies,
+    plus la moitié de la couche en cours), filament par filament, converti avec les grammes et mètres prévus
+    par le trancheur. Renvoie (filaments consommés, provenance) ou None si le calcul n'est pas sûr
+    (G-code absent, autre nombre de couches que l'impression, filaments non numérotés)."""
+    if not gcode or not filaments or layer is None or layer < 0:
+        return None
+    count, layers = gcode["count"], gcode["layers"]
+    if total_layers and abs(total_layers - count) > 1:
+        return None   # le G-code lu n'est pas celui de cette impression
+    out = []
+    for f in filaments:
+        if f.get("id") is None:
+            return None
+        t = int(f["id"]) - 1
+        total = sum(seg.get(t, 0.0) for seg in layers)
+        if total <= 0:
+            return None   # filament prévu mais jamais poussé dans ce G-code : numérotation inattendue
+        done = total if layer > count else \
+            sum(seg.get(t, 0.0) for seg in layers[:layer]) + 0.5 * layers[layer].get(t, 0.0)
+        frac = min(1.0, max(0.0, done / total))
+        grams = round(f["used_g"] * frac, 2)
+        if grams >= 0.05:
+            out.append({**f, "used_g": grams, "used_m": round(f["used_m"] * frac, 2)})
+    return out, f"gcode (couche {min(layer, count)}/{count})"
+
+
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 THUMB_MAX_BYTES = 1_900_000   # limite du stockage print-thumbnails : 2 Mo
 
 
-def read_3mf(blob: bytes, plate: int | None) -> dict:
-    """Contenu utile du .3mf d'une impression : filaments, objets, titre, plateau et vignette (PNG).
+def read_3mf(source, plate: int | None) -> dict:
+    """Contenu utile du .3mf d'une impression (octets ou fichier ouvert) : filaments, objets, titre, plateau,
+    vignette (PNG) et filament poussé couche par couche (G-code).
     Seul slice_info.config est indispensable ; le reste est facultatif (fichier d'un autre trancheur…)."""
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+    with zipfile.ZipFile(io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else source) as z:
         names = set(z.namelist())
         info = parse_plate(z.read("Metadata/slice_info.config") if "Metadata/slice_info.config" in names
                            else b"<config/>", plate)
@@ -640,12 +768,21 @@ def read_3mf(blob: bytes, plate: int | None) -> dict:
             if data.startswith(PNG_MAGIC):
                 thumb = data
                 break
+        gcode = None
+        for cand in dict.fromkeys(c for c in (settings.get("gcode_file"), f"Metadata/plate_{n}.gcode") if c):
+            if cand in names:
+                try:
+                    with z.open(cand) as f:
+                        gcode = parse_gcode_layers(io.BufferedReader(f, 1 << 20))
+                except (zipfile.BadZipFile, OSError, ValueError):
+                    gcode = None
+                break
     meta = {"objects": info["objects"] or None, "object_count": info["object_count"] or None,
             "title": project.get("title"), "designer": project.get("designer"),
             "plate": idx, "plate_name": settings.get("plate_name"),
             "prediction_min": info["prediction_min"], "weight_g": info["weight_g"]}
     return {"filaments": info["filaments"], "meta": {k: v for k, v in meta.items() if v is not None},
-            "object_ids": info["object_ids"], "thumb": thumb}
+            "object_ids": info["object_ids"], "thumb": thumb, "gcode": gcode}
 
 
 def read_3mf_usage(blob: bytes, plate: int | None) -> list[dict]:
@@ -686,19 +823,21 @@ def fetch_job_file(ip: str, code: str, gcode_file: str, subtask: str,
                         if path not in candidates:
                             candidates.append(path)
         for path in candidates:
-            buf = io.BytesIO()
-            try:
-                def sink(chunk):
-                    if buf.tell() + len(chunk) > MAX_3MF_BYTES:
-                        raise RuntimeError("fichier trop volumineux")
-                    buf.write(chunk)
-                ftp.retrbinary(f"RETR {path}", sink)
-            except (*ftplib.all_errors, RuntimeError):
-                continue
-            try:
-                return read_3mf(buf.getvalue(), plate_index(gcode_file)), path
-            except (zipfile.BadZipFile, ET.ParseError):
-                continue   # fichier encore en cours d'écriture, ou autre fichier du même nom
+            # Au-delà de 16 Mo, le fichier passe sur le disque (/tmp privé du service) : mémoire limitée à 150 Mo
+            with tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024) as buf:
+                try:
+                    def sink(chunk):
+                        if buf.tell() + len(chunk) > MAX_3MF_BYTES:
+                            raise RuntimeError("fichier trop volumineux")
+                        buf.write(chunk)
+                    ftp.retrbinary(f"RETR {path}", sink)
+                except (*ftplib.all_errors, RuntimeError):
+                    continue
+                buf.seek(0)
+                try:
+                    return read_3mf(buf, plate_index(gcode_file)), path
+                except (zipfile.BadZipFile, ET.ParseError):
+                    continue   # fichier encore en cours d'écriture, ou autre fichier du même nom
         return None, None
     finally:
         try:
@@ -746,10 +885,12 @@ def format_objects(meta: dict | None) -> str | None:
     return "Objets : " + " · ".join(parts)
 
 
-def filament_usage(job: dict, file_usage: list[dict], ratio: float) -> list[dict]:
+def filament_usage(job: dict, file_usage: list[dict], ratio: float, source: str | None = None) -> list[dict]:
     """Bobines utilisées par une impression et grammes consommés.
     job : {"slots": {emplacement: {bobine au début, "end": bobine à la fin}}, "used": [emplacements actifs]}
-    Priorité : fichier de l'impression (au prorata de l'avancement) ; sinon baisse du % des bobines RFID."""
+    Priorité : fichier de l'impression (grammes déjà calculés d'après le G-code si `source` est donnée, sinon au
+    prorata de l'avancement) ; sinon baisse du % des bobines RFID."""
+    file_source = source or ("fichier" if ratio >= 0.999 else f"fichier ({round(ratio * 100)} %)")
     slots, used, span = job.get("slots") or {}, list(job.get("used") or []), job.get("span") or {}
     # Emplacement sélectionné un instant seulement (au démarrage, l'AMS a encore l'ancienne bobine
     # avant de charger la bonne) : écarté dès qu'un autre emplacement a réellement servi
@@ -789,7 +930,7 @@ def filament_usage(job: dict, file_usage: list[dict], ratio: float) -> list[dict
         if f:
             e["used_g"] = round(f["used_g"] * ratio, 1)
             e["used_m"] = round(f["used_m"] * ratio, 2)
-            e["source"] = "fichier" if ratio >= 0.999 else f"fichier ({round(ratio * 100)} %)"
+            e["source"] = file_source
         elif e["remain_start"] is not None and e["remain_end"] is not None and e["weight"] \
                 and e["remain_start"] >= e["remain_end"]:
             e["used_g"] = round((e["remain_start"] - e["remain_end"]) * e["weight"] / 100, 1)
@@ -800,7 +941,7 @@ def filament_usage(job: dict, file_usage: list[dict], ratio: float) -> list[dict
         entries.append({"slot": None, "type": f["type"], "brand": None, "color": f["color"], "uuid": None,
                         "weight": None, "remain_start": None, "remain_end": None,
                         "used_g": round(f["used_g"] * ratio, 1), "used_m": round(f["used_m"] * ratio, 2),
-                        "source": "fichier" if ratio >= 0.999 else f"fichier ({round(ratio * 100)} %)"})
+                        "source": file_source})
     return entries
 
 
@@ -835,7 +976,9 @@ def format_filaments(entries: list[dict]) -> str | None:
         grams = f"{e['used_g']:.1f} g".replace(".", ",") if e.get("used_g") is not None else "quantité à saisir"
         approx = "≈ " if e.get("source") == "ams" else ""
         parts.append(f"{what} : {approx}{grams}")
-    return "Filament : " + " · ".join(parts) if parts else None
+    layer = next((m.group(1) for e in entries if (m := re.search(r"^gcode \(couche (\d+/\d+)\)", e.get("source") or ""))), None)
+    note = f" (filament poussé jusqu'à la couche {layer}, d'après le G-code)" if layer else ""
+    return "Filament : " + " · ".join(parts) + note if parts else None
 
 
 # ─── Supabase ─────────────────────────────────────────────────────────────────
@@ -1244,8 +1387,10 @@ class JobFiles:
                 log(f"⚠️  [{name}] vignette non enregistrée : {e}")
         objects = format_objects(meta)
         log(f"📄 [{name}] fichier lu : {path} ({len(content['filaments'])} filament(s)"
-            f"{', ' + objects.split(' : ', 1)[1] if objects else ''}{', vignette' if meta.get('thumb') else ''})")
-        return {"filaments": content["filaments"], "meta": meta, "object_ids": content["object_ids"], "path": path}
+            f"{', ' + objects.split(' : ', 1)[1] if objects else ''}{', vignette' if meta.get('thumb') else ''}"
+            f"{', G-code ' + str(content['gcode']['count']) + ' couches' if content.get('gcode') else ''})")
+        return {"filaments": content["filaments"], "meta": meta, "object_ids": content["object_ids"], "path": path,
+                "gcode": content.get("gcode")}
 
 
 # ─── Caméra : photo réelle en fin d'impression ────────────────────────────────
@@ -1379,8 +1524,17 @@ class Notifier:
 
     def filaments(self, event: dict, job_file: dict | None = None) -> list[dict]:
         """Bobines utilisées et grammes consommés (fichier de l'impression, sinon % des bobines RFID)."""
-        ratio = 1.0 if event["kind"] == "finished" else max(0, min(100, int(event.get("percent") or 0))) / 100
-        entries = filament_usage(event.get("job") or {}, job_file["filaments"] if job_file else [], ratio)
+        finished = event["kind"] == "finished"
+        ratio = 1.0 if finished else max(0, min(100, int(event.get("percent") or 0))) / 100
+        file_usage, source = (job_file["filaments"] if job_file else []), None
+        if job_file and not finished:
+            # Impression arrêtée : filament réellement poussé jusqu'à la couche atteinte (G-code),
+            # sinon prorata de l'avancement
+            exact = gcode_consumption(job_file.get("gcode"), file_usage, event.get("layer"), event.get("total_layers") or 0)
+            if exact is not None:
+                file_usage, source = exact
+                ratio = 1.0
+        entries = filament_usage(event.get("job") or {}, file_usage, ratio, source)
         if entries:
             log(f"🧵 [{event['name']}] {format_filaments(entries)}")
         return entries

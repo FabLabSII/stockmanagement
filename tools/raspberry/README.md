@@ -194,10 +194,15 @@ Le journal du pont liste les bobines chargées (`🧵 bobines : …`) à chaque 
 
 | Source | Quand | Précision |
 |---|---|---|
-| fichier | le `.3mf` est lu sur l'imprimante (FTPS local, port 990, même code d'accès) — Bambu Studio en LAN, microSD | estimation du trancheur, au prorata de l'avancement si échec ou arrêt |
+| fichier | impression terminée, `.3mf` lu sur l'imprimante (FTPS local, port 990, même code d'accès) | grammes prévus par le trancheur |
+| G-code | impression échouée ou arrêtée, `.3mf` lu | filament réellement poussé jusqu'à la couche atteinte (couches finies + moitié de la couche en cours), couleur par couleur, purges comprises ; converti avec les grammes et mètres prévus |
+| fichier (x %) | échec ou arrêt, mais G-code inexploitable (couche non transmise, autre nombre de couches…) | prorata de l'avancement |
 | ams | fichier introuvable (souvent Handy / Cloud), bobine RFID | baisse du % de la bobine × poids nominal (≈ 10 g) |
 | à saisir | fichier introuvable, bobine sans puce | rien de mesuré : saisie manuelle dans la fiche |
 
+Pour le G-code, le pont lit les marqueurs de couche `M73 L<n>` de Bambu Studio (ceux du numéro de couche
+transmis par l'imprimante) et les changements de filament `T0`, `T1`… (`T1000`/`T1100` du démarrage sont des
+changements de repère, ignorés). Une couleur qui n'a pas encore servi au moment de l'arrêt n'est pas comptée.
 La ligne « Filament : … » figure aussi dans le mail de fin. Le journal indique `📄 fichier lu : …` ou
 `fichier de l'impression introuvable (gcode_file=…)`, utile pour vérifier où chaque mode d'envoi range le fichier.
 Mise en place : exécuter `supabase/migrations/20261106120000_filament_usage.sql` dans le SQL Editor.

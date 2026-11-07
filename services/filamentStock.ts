@@ -134,6 +134,9 @@ export const shortStock = (s: StockLevelSnapshot) => {
 const levelText = (s: StockLevelSnapshot) =>
   s.openedLevel === undefined ? '' : ` à ${s.openedLevel} %${s.openedRemainingG != null ? ` (${fmtG(Math.round(s.openedRemainingG))})` : ''}`;
 
+/** Mesure tirée du fichier de l'impression : grammes prévus (au prorata) ou poussés jusqu'à la couche atteinte (G-code) */
+export const isFileMeasure = (source: string | null | undefined) => !!source && (source.startsWith('fichier') || source.startsWith('gcode'));
+
 /** Bobines réellement utilisées : si le fichier de l'impression a été lu, il fait foi, et une bobine sans mesure
  *  (sélectionnée un instant au démarrage, avant le chargement de la bonne) est écartée. Niveau 0 % = inconnu. */
 export const usedFilaments = (job: Pick<PrintJob, 'filaments'>): FilamentUse[] => {
@@ -142,7 +145,7 @@ export const usedFilaments = (job: Pick<PrintJob, 'filaments'>): FilamentUse[] =
     remain_start: f.remain_start && f.remain_start > 0 ? f.remain_start : null,
     remain_end: f.remain_end && f.remain_end > 0 ? f.remain_end : null,
   }));
-  const fromFile = all.some(f => f.source?.startsWith('fichier'));
+  const fromFile = all.some(f => isFileMeasure(f.source));
   return fromFile ? all.filter(f => f.used_g != null) : all;
 };
 
