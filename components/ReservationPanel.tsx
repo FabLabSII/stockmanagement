@@ -1,15 +1,15 @@
 
 import React, { useState, useMemo } from 'react';
 import { Reservation, Machine, TeamMember, ReservationStatus, PrinterStatus, PrintJob, InventoryItem, AppSettings } from '../types';
-import { PRINT_RESULT_LABEL, PrintArchive } from '../services/printerStatus';
-import { canDeletePrintJob, isCameraPhoto, knownProjects, matchesPrintSearch } from '../services/printJobs';
-import { needsDeduction } from '../services/filamentStock';
+import { ACTIVE_PRINT_STATES, PrintArchive } from '../services/printerStatus';
+import { knownProjects } from '../services/printJobs';
 import { matchPrinter } from '../services/printerMatch';
+import { buildFeed, feedStats, FeedFilter, jobsOfMachine, limitFeed, localDay, printsOnDay } from '../services/activity';
+import { useThumbnailUrls } from '../services/jobMeta';
 import PrintJobModal from './PrintJobModal';
-import { PieceThumb } from './PieceThumb';
-import { modelTitle, objectsText, useThumbnailUrls } from '../services/jobMeta';
+import ActivityFeed, { FeedLegend, PRINT_STYLE, RESERVATION_STYLE } from './ActivityFeed';
 import ConfirmModal from './ConfirmModal';
-import { CalendarClock, Plus, CheckCircle, XCircle, AlertTriangle, ChevronLeft, ChevronRight, List, Archive, PlayCircle, Box, Camera, Pencil, Trash2, Search, GraduationCap } from 'lucide-react';
+import { CalendarClock, Plus, AlertTriangle, ChevronLeft, ChevronRight, List, Box, Search, Printer, PackageMinus, Activity } from 'lucide-react';
 
 interface ReservationPanelProps {
   reservations: Reservation[];
@@ -26,56 +26,20 @@ interface ReservationPanelProps {
   settings?: AppSettings;
 }
 
-const RESULT_STYLES: Record<PrintJob['result'], string> = {
-  finished:  'bg-emerald-50 text-emerald-700 border-emerald-200',
-  failed:    'bg-rose-50 text-rose-700 border-rose-200',
-  cancelled: 'bg-slate-50 text-slate-500 border-slate-200',
-};
-
 const fmtShort = (iso: string) =>
   new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-const duration = (job: PrintJob) => {
-  if (!job.started_at) return '';
-  const min = Math.max(0, Math.round((new Date(job.ended_at).getTime() - new Date(job.started_at).getTime()) / 60000));
-  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
-};
+const MONTH_FR = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+const PAGE = 60;   // éléments du fil affichés d'abord (puis « Afficher plus »)
 
-// Pastille « pièce imprimée » (nom, résultat, heure de fin) ; ouvre la fiche de l'impression
-const JobChip: React.FC<{ job: PrintJob; onOpen: () => void }> = ({ job, onOpen }) => (
-  <button
-    type="button"
-    onClick={onOpen}
-    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-medium max-w-full hover:brightness-95 ${RESULT_STYLES[job.result]}`}
-    title={`${PRINT_RESULT_LABEL[job.result]} le ${fmtShort(job.ended_at)}${duration(job) ? ` (${duration(job)})` : ''}${job.error_code ? ` · erreur ${job.error_code}` : ''}${job.project ? `\nProjet : ${job.project}` : ''}\nCliquer pour voir ou compléter`}
-  >
-    <Box className="w-3 h-3 shrink-0" />
-    <span className="truncate">{job.job_name || 'Sans nom'}</span>
-    {!!job.photos?.length && <Camera className="w-3 h-3 shrink-0 opacity-70" />}
-  </button>
-);
-
-const STATUS_STYLES: Record<ReservationStatus, string> = {
-  'Confirmée':  'bg-emerald-100 text-emerald-700 border-emerald-200',
-  'En attente': 'bg-amber-100 text-amber-700 border-amber-200',
-  'Annulée':    'bg-rose-100 text-rose-700 border-rose-200',
-  'Terminée':   'bg-slate-100 text-slate-600 border-slate-200',
-  'En cours':   'bg-blue-100 text-blue-700 border-blue-200',
-};
-
-const CAL_COLORS = [
-  'bg-indigo-200 text-indigo-900',
-  'bg-emerald-200 text-emerald-900',
-  'bg-violet-200 text-violet-900',
-  'bg-amber-200 text-amber-900',
-  'bg-rose-200 text-rose-900',
-  'bg-cyan-200 text-cyan-900',
-  'bg-blue-200 text-blue-900',
-  'bg-orange-200 text-orange-900',
+const FILTERS: Array<{ id: FeedFilter; label: string }> = [
+  { id: 'all', label: 'Tout' },
+  { id: 'prints', label: 'Impressions' },
+  { id: 'reservations', label: 'Réservations' },
+  { id: 'deduct', label: 'À déduire' },
 ];
 
-const MONTH_FR = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
-
+// Impressions (pont Raspberry du FabLab) et réservations des machines, réunies dans un même fil d'activité
 const ReservationPanel: React.FC<ReservationPanelProps> = ({
   reservations, machines, members, currentUser, onAddReservation, onUpdateReservationStatus, printerStatuses = [], printArchive, items = [], onApplyItems, settings
 }) => {
@@ -83,32 +47,14 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
   const [openJobId, setOpenJobId] = useState<number | null>(null);
   const [deletingJob, setDeletingJob] = useState<PrintJob | null>(null);
   const [archiveError, setArchiveError] = useState<string | null>(null);
-  const [archiveSearch, setArchiveSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [feedFilter, setFeedFilter] = useState<FeedFilter>('all');
+  const [limit, setLimit] = useState(PAGE);
   const openJob = printJobs.find(j => j.id === openJobId) ?? null;
   const projects = useMemo(() => knownProjects(printJobs, items), [printJobs, items]);
 
-  const jobsByReservation = useMemo(() => {
-    const map = new Map<string, PrintJob[]>();
-    for (const j of printJobs) {
-      if (j.reservation_id) map.set(j.reservation_id, [...(map.get(j.reservation_id) ?? []), j]);
-    }
-    return map;
-  }, [printJobs]);
-  const [showArchive, setShowArchive] = useState(true); // rubrique dépliée par défaut
   const [isAdding, setIsAdding] = useState(false);
   const [filterMachine, setFilterMachine] = useState<string>('all');
-  const archiveRows = useMemo(() => {
-    const machine = machines.find(m => m.id === filterMachine);
-    // Imprimante de la fiche : numéro de série, sinon meilleure correspondance de noms (impressions archivées)
-    const printers = [...new Map([...printJobs].reverse().map(j => [j.printer_serial, { serial: j.printer_serial, name: j.printer_name }])).values()];   // nom le plus récent
-    const printer = machine ? matchPrinter(machine, printers, machines) : undefined;
-    return printJobs.filter(j =>
-      (!machine || (printer ? j.printer_serial === printer.serial : machine.name === j.printer_name)) &&
-      matchesPrintSearch(j, archiveSearch));
-  }, [printJobs, machines, filterMachine, archiveSearch]);
-  const archiveThumbs = useThumbnailUrls(printArchive?.thumbnailUrls,
-    showArchive ? archiveRows.slice(0, 100).map(j => j.job_meta?.thumb) : []);
-  const [filterStatus, setFilterStatus] = useState<'upcoming' | 'all'>('upcoming');
   const [conflict, setConflict] = useState<string | null>(null);
   const [selectedMember, setSelectedMember] = useState<string>(currentUser.name);
   const [customReservedBy, setCustomReservedBy] = useState('');
@@ -136,18 +82,26 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
   }, [form.machineId, machines, printerStatuses]);
   const now = new Date().toISOString().slice(0, 16);
 
-  const machineColorMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    machines.forEach((m, i) => { map[m.id] = CAL_COLORS[i % CAL_COLORS.length]; });
+  // ── Fil d'activité ────────────────────────────────────────────────────────────
+  const feed = useMemo(() => buildFeed({ jobs: printJobs, reservations, machines, filter: feedFilter, machineId: filterMachine, query, now: new Date() }),
+    [printJobs, reservations, machines, feedFilter, filterMachine, query]);
+  const shownDays = useMemo(() => limitFeed(feed.days, limit), [feed.days, limit]);
+  const shownCount = shownDays.reduce((n, d) => n + d.items.length, 0);
+  const stats = useMemo(() => feedStats(printJobs, reservations, printerStatuses, new Date()), [printJobs, reservations, printerStatuses]);
+  const machineFilter = machines.find(m => m.id === filterMachine);
+  const live = useMemo(() => printerStatuses.filter(p => ACTIVE_PRINT_STATES.includes(p.state) &&
+    (!machineFilter || matchPrinter(machineFilter, [p], machines)) && feedFilter !== 'reservations' && feedFilter !== 'deduct'),
+    [printerStatuses, machineFilter, machines, feedFilter]);
+  const byReservation = useMemo(() => {
+    const map = new Map<string, PrintJob[]>();
+    printJobs.forEach(j => { if (j.reservation_id) map.set(j.reservation_id, [...(map.get(j.reservation_id) ?? []), j]); });
     return map;
-  }, [machines]);
-
-  const filteredReservations = useMemo(() => {
-    let result = reservations;
-    if (filterMachine !== 'all') result = result.filter(r => r.machineId === filterMachine);
-    if (filterStatus === 'upcoming') result = result.filter(r => r.status !== 'Annulée' && r.status !== 'Terminée');
-    return result.sort((a, b) => a.dateStart.localeCompare(b.dateStart));
-  }, [reservations, filterMachine, filterStatus]);
+  }, [printJobs]);
+  const thumbs = useThumbnailUrls(printArchive?.thumbnailUrls, [
+    ...shownDays.flatMap(d => d.items.map(it => (it.kind === 'print' ? it.job.job_meta?.thumb : null))),
+    ...live.map(p => p.job_meta?.thumb),
+  ]);
+  const pick = (f: FeedFilter) => { setFeedFilter(f); setLimit(PAGE); setCalViewMode('list'); };
 
   const checkConflict = (machineId: string, start: string, end: string): boolean =>
     reservations.some(r =>
@@ -181,16 +135,15 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
     setIsAdding(false);
   };
 
-  const upcomingCount = reservations.filter(r => r.status === 'Confirmée' || r.status === 'En attente').length;
-
-  // ── Calendrier ────────────────────────────────────────────────────────────────
+  // ── Calendrier : réservations (violet) et impressions (couleur du résultat) ─────
   const calFirstDow = (new Date(calYear, calMonth, 1).getDay() + 6) % 7; // Lun = 0
   const calDaysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
   const calCells: (number | null)[] = [
     ...Array(calFirstDow).fill(null),
     ...Array.from({ length: calDaysInMonth }, (_, i) => i + 1),
   ];
-  const todayStr = today.toISOString().split('T')[0];
+  const todayStr = localDay(today.toISOString());
+  const calJobs = useMemo(() => jobsOfMachine(printJobs, machineFilter, machines), [printJobs, machineFilter, machines]);
 
   const navMonth = (delta: number) => {
     const d = new Date(calYear, calMonth + delta);
@@ -198,80 +151,63 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
     setCalMonth(d.getMonth());
   };
 
-  const calReservationsForDay = (day: number) => {
-    const dateStr = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const dayStart = dateStr + 'T00:00';
-    const dayEnd   = dateStr + 'T23:59';
-    return reservations.filter(r =>
+  const calReservationsForDay = (dateStr: string) =>
+    reservations.filter(r =>
       r.status !== 'Annulée' &&
-      r.dateStart <= dayEnd &&
-      r.dateEnd   >= dayStart
+      (!machineFilter || r.machineId === machineFilter.id) &&
+      r.dateStart <= dateStr + 'T23:59' &&
+      r.dateEnd   >= dateStr + 'T00:00'
     );
-  };
+
+  const KPI = 'bg-white p-4 rounded-xl border shadow-sm text-left transition-shadow hover:shadow-md focus:ring-2 focus:ring-indigo-500 outline-none';
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center">
-          <p className="text-2xl font-bold text-indigo-600">{upcomingCount}</p>
-          <p className="text-xs text-slate-500 mt-1 font-medium uppercase tracking-wider">À venir</p>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-emerald-200 shadow-sm text-center">
-          <p className="text-2xl font-bold text-emerald-600">{reservations.filter(r => r.status === 'Terminée').length}</p>
-          <p className="text-xs text-slate-500 mt-1 font-medium uppercase tracking-wider">Terminées</p>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center">
-          <p className="text-2xl font-bold text-slate-800">{machines.length}</p>
-          <p className="text-xs text-slate-500 mt-1 font-medium uppercase tracking-wider">Machines</p>
-        </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <button type="button" onClick={() => pick('prints')} className={`${KPI} ${stats.live ? 'border-blue-200' : 'border-slate-200'}`}>
+          <p className="text-2xl font-bold text-blue-600 flex items-center gap-2">{stats.live}{stats.live > 0 && <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />}</p>
+          <p className="text-xs text-slate-500 mt-1 font-medium uppercase tracking-wider">En cours</p>
+        </button>
+        <button type="button" onClick={() => pick('prints')} className={`${KPI} border-emerald-200`}>
+          <p className="text-2xl font-bold text-emerald-600">{stats.prints7}</p>
+          <p className="text-xs text-slate-500 mt-1 font-medium uppercase tracking-wider">Impressions · 7 j{stats.failed7 ? <span className="normal-case tracking-normal text-rose-500"> · {stats.failed7} échouée{stats.failed7 > 1 ? 's' : ''}</span> : null}</p>
+        </button>
+        <button type="button" onClick={() => pick('deduct')} className={`${KPI} ${stats.toDeduct ? 'border-amber-200' : 'border-slate-200'}`}>
+          <p className={`text-2xl font-bold ${stats.toDeduct ? 'text-amber-600' : 'text-slate-400'}`}>{stats.toDeduct}</p>
+          <p className="text-xs text-slate-500 mt-1 font-medium uppercase tracking-wider">À déduire du stock</p>
+        </button>
+        <button type="button" onClick={() => pick('reservations')} className={`${KPI} border-violet-200`}>
+          <p className="text-2xl font-bold text-violet-600">{stats.upcoming}</p>
+          <p className="text-xs text-slate-500 mt-1 font-medium uppercase tracking-wider">Réservations à venir</p>
+        </button>
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         {/* Header */}
-        <div className="p-6 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-              <CalendarClock className="w-5 h-5 text-indigo-600" />
-              Réservations Machines
+              <Activity className="w-5 h-5 text-indigo-600" />
+              Impressions et réservations
             </h2>
-            <p className="text-sm text-slate-500 mt-1">Planifiez l'utilisation des équipements par classe.</p>
+            <p className="text-sm text-slate-500 mt-1">Tout ce qui se passe sur les machines du FabLab, jour après jour.</p>
           </div>
           <div className="flex gap-2 flex-wrap">
-            {/* Vue toggle */}
-            <div className="flex rounded-lg border border-slate-200 overflow-hidden text-xs">
-              <button onClick={() => setCalViewMode('list')}
+            <div className="flex rounded-lg border border-slate-200 overflow-hidden text-xs" role="group" aria-label="Affichage">
+              <button type="button" onClick={() => setCalViewMode('list')} aria-pressed={calViewMode === 'list'}
                 className={`px-3 py-2 font-medium transition-colors flex items-center gap-1 ${calViewMode === 'list' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
-                <List className="w-3 h-3" /> Liste
+                <List className="w-3 h-3" /> Fil
               </button>
-              <button onClick={() => setCalViewMode('calendar')}
+              <button type="button" onClick={() => setCalViewMode('calendar')} aria-pressed={calViewMode === 'calendar'}
                 className={`px-3 py-2 font-medium transition-colors flex items-center gap-1 ${calViewMode === 'calendar' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
                 <CalendarClock className="w-3 h-3" /> Calendrier
               </button>
             </div>
-
-            {calViewMode === 'list' && (
-              <>
-                <div className="flex rounded-lg border border-slate-200 overflow-hidden text-xs">
-                  {(['upcoming', 'all'] as const).map(f => (
-                    <button key={f} onClick={() => setFilterStatus(f)}
-                      className={`px-3 py-2 font-medium transition-colors ${filterStatus === f ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
-                      {f === 'upcoming' ? 'À venir' : 'Toutes'}
-                    </button>
-                  ))}
-                </div>
-                <select className="px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
-                  value={filterMachine} onChange={e => setFilterMachine(e.target.value)}>
-                  <option value="all">Toutes les machines</option>
-                  {machines.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
-              </>
-            )}
-
             {isAdmin && (
-              <button onClick={() => { setIsAdding(!isAdding); setConflict(null); }}
-                className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 transition-colors font-medium border border-indigo-100">
+              <button type="button" onClick={() => { setIsAdding(!isAdding); setConflict(null); }}
+                className="flex items-center gap-2 px-4 py-2 bg-violet-50 text-violet-700 rounded-lg hover:bg-violet-100 transition-colors font-medium border border-violet-100 text-sm">
                 <Plus className="w-4 h-4" />
-                Réserver
+                Réserver une machine
               </button>
             )}
           </div>
@@ -358,60 +294,94 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
           </div>
         )}
 
+
+        {/* Filtres */}
+        <div className="px-4 sm:px-6 py-3 border-b border-slate-100 space-y-2.5">
+          <div className="flex flex-col md:flex-row md:items-center gap-2">
+            {calViewMode === 'list' && (
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Afficher">
+                {FILTERS.map(f => (
+                  <button key={f.id} type="button" onClick={() => pick(f.id)} aria-pressed={feedFilter === f.id}
+                    className={`px-3 py-1.5 rounded-full border text-xs font-medium transition-colors flex items-center gap-1 ${feedFilter === f.id ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
+                    {f.id === 'prints' && <Printer className="w-3 h-3" />}
+                    {f.id === 'reservations' && <CalendarClock className="w-3 h-3" />}
+                    {f.id === 'deduct' && <PackageMinus className="w-3 h-3" />}
+                    {f.label}
+                    {f.id === 'deduct' && stats.toDeduct > 0 && <span className="px-1 rounded bg-amber-100 text-amber-700 text-[10px] font-bold">{stats.toDeduct}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+            <select className="px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white md:w-48" aria-label="Machine"
+              value={filterMachine} onChange={e => { setFilterMachine(e.target.value); setLimit(PAGE); }}>
+              <option value="all">Toutes les machines</option>
+              {machines.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+            {calViewMode === 'list' && (
+              <div className="relative flex-1 min-w-0 md:min-w-[14rem]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input type="search" value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE); }} aria-label="Rechercher"
+                  placeholder="Pièce, objet, projet, classe, personne…"
+                  className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm" />
+              </div>
+            )}
+          </div>
+          <FeedLegend />
+        </div>
+
+        {archiveError && (
+          <div className="mx-4 sm:mx-6 mt-3 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-600 text-sm flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" /> {archiveError}
+          </div>
+        )}
+
         {/* ── Vue Calendrier ──────────────────────────────────────────────────── */}
         {calViewMode === 'calendar' && (
           <div className="p-4">
-            {/* Navigation mois */}
             <div className="flex items-center justify-between mb-4 px-2">
-              <button onClick={() => navMonth(-1)}
+              <button type="button" onClick={() => navMonth(-1)} aria-label="Mois précédent"
                 className="p-2 hover:bg-slate-100 rounded-lg transition-colors text-slate-600">
                 <ChevronLeft className="w-5 h-5" />
               </button>
               <span className="font-bold text-slate-800 capitalize text-base">
                 {MONTH_FR[calMonth]} {calYear}
               </span>
-              <button onClick={() => navMonth(1)}
+              <button type="button" onClick={() => navMonth(1)} aria-label="Mois suivant"
                 className="p-2 hover:bg-slate-100 rounded-lg transition-colors text-slate-600">
                 <ChevronRight className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Légende machines */}
-            {machines.length > 0 && (
-              <div className="flex flex-wrap gap-2 mb-4 px-2">
-                {machines.map((m, i) => (
-                  <span key={m.id} className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${CAL_COLORS[i % CAL_COLORS.length]}`}>
-                    {m.name}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {/* En-têtes jours */}
             <div className="grid grid-cols-7 gap-1 mb-1">
               {['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'].map(d => (
                 <div key={d} className="text-center text-[10px] font-bold text-slate-400 uppercase py-1">{d}</div>
               ))}
             </div>
 
-            {/* Grille */}
             <div className="grid grid-cols-7 gap-1">
               {calCells.map((day, i) => {
                 if (day === null) return <div key={`pad-${i}`} />;
-                const dayRes = calReservationsForDay(day);
                 const dateStr = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const dayRes = calReservationsForDay(dateStr);
+                const dayJobs = printsOnDay(calJobs, dateStr);
+                const entries = [
+                  ...dayRes.map(r => ({ key: `r${r.id}`, cls: RESERVATION_STYLE.chip, label: r.machineName, icon: CalendarClock, open: undefined as undefined | (() => void),
+                    title: `Réservation — ${r.machineName}\n${r.reservedBy}${r.reservedClass ? ` (${r.reservedClass})` : ''}\n${r.purpose}\n${r.status}` })),
+                  ...dayJobs.map(j => ({ key: `p${j.id}`, cls: PRINT_STYLE[j.result].chip, label: j.job_name || 'Sans nom', icon: Box, open: () => setOpenJobId(j.id),
+                    title: `Impression ${PRINT_STYLE[j.result].label.toLowerCase()} — ${j.job_name || 'sans nom'}\n${j.printer_name}, fin ${fmtShort(j.ended_at)}` })),
+                ];
                 const isToday = dateStr === todayStr;
                 return (
                   <div key={day}
-                    className={`min-h-[72px] border rounded-lg p-1.5 transition-colors ${isToday ? 'border-indigo-400 bg-indigo-50' : 'border-slate-100 hover:bg-slate-50'}`}>
+                    className={`min-h-[72px] border rounded-lg p-1 sm:p-1.5 transition-colors ${isToday ? 'border-indigo-400 bg-indigo-50' : 'border-slate-100 hover:bg-slate-50'}`}>
                     <div className={`text-xs font-bold mb-1 ${isToday ? 'text-indigo-600' : 'text-slate-400'}`}>{day}</div>
-                    {dayRes.map(r => (
-                      <div key={r.id}
-                        className={`${machineColorMap[r.machineId] || 'bg-slate-200 text-slate-800'} rounded px-1 py-0.5 text-[9px] truncate mb-0.5 font-semibold cursor-default`}
-                        title={`${r.machineName} — ${r.reservedBy} (${r.reservedClass})\n${r.purpose}\n${r.status}`}>
-                        {r.machineName}
-                      </div>
+                    {entries.slice(0, 3).map(e => (
+                      <button type="button" key={e.key} onClick={e.open} disabled={!e.open} title={e.title}
+                        className={`${e.cls} w-full rounded px-1 py-0.5 text-[9px] font-semibold mb-0.5 flex items-center gap-0.5 text-left ${e.open ? 'hover:brightness-95' : 'cursor-default'}`}>
+                        <e.icon className="w-2.5 h-2.5 shrink-0" /><span className="truncate">{e.label}</span>
+                      </button>
                     ))}
+                    {entries.length > 3 && <div className="text-[9px] text-slate-400 font-semibold px-1">+ {entries.length - 3}</div>}
                   </div>
                 );
               })}
@@ -419,219 +389,29 @@ const ReservationPanel: React.FC<ReservationPanelProps> = ({
           </div>
         )}
 
-        {/* ── Vue Liste ───────────────────────────────────────────────────────── */}
+        {/* ── Fil d'activité ──────────────────────────────────────────────────── */}
         {calViewMode === 'list' && (
-          <div className="overflow-x-auto">
-            {filteredReservations.length === 0 ? (
-              <div className="p-12 text-center text-slate-400">
-                <CalendarClock className="w-10 h-10 mx-auto mb-3 opacity-20" />
-                <p>Aucune réservation {filterStatus === 'upcoming' ? 'à venir' : ''}.</p>
-              </div>
-            ) : (
-              <table className="w-full text-left text-sm text-slate-600">
-                <thead className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
-                  <tr>
-                    <th className="px-6 py-4">Machine</th>
-                    <th className="px-6 py-4">Réservé par</th>
-                    <th className="px-6 py-4">Créneau</th>
-                    <th className="px-6 py-4">Objet</th>
-                    <th className="px-6 py-4">Statut</th>
-                    {isAdmin && <th className="px-6 py-4 text-right">Actions</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredReservations.map(r => (
-                    <tr key={r.id} className="hover:bg-slate-50 transition-colors">
-                      <td className="px-6 py-4 font-medium text-slate-900">{r.machineName}</td>
-                      <td className="px-6 py-4">
-                        <div>{r.reservedBy}</div>
-                        <div className="text-xs text-slate-400">{r.reservedClass}</div>
-                      </td>
-                      <td className="px-6 py-4 text-slate-500">
-                        <div>{new Date(r.dateStart).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
-                        <div className="text-xs">→ {new Date(r.dateEnd).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
-                      </td>
-                      <td className="px-6 py-4 max-w-[220px]">
-                        <div className="truncate">{r.purpose}</div>
-                        {jobsByReservation.has(r.id) && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {jobsByReservation.get(r.id)!.map(j => <JobChip key={j.id} job={j} onOpen={() => setOpenJobId(j.id)} />)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${STATUS_STYLES[r.status]}`}>
-                          {r.status}
-                        </span>
-                      </td>
-                      {isAdmin && (
-                        <td className="px-6 py-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            {r.status === 'Confirmée' && (
-                              <>
-                                <button onClick={() => onUpdateReservationStatus(r.id, 'En cours')}
-                                  className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Marquer en cours">
-                                  <PlayCircle className="w-4 h-4" />
-                                </button>
-                                <button onClick={() => onUpdateReservationStatus(r.id, 'Terminée')}
-                                  className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors" title="Marquer terminée (archiver)">
-                                  <Archive className="w-4 h-4" />
-                                </button>
-                                <button onClick={() => onUpdateReservationStatus(r.id, 'Annulée')}
-                                  className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors" title="Annuler">
-                                  <XCircle className="w-4 h-4" />
-                                </button>
-                              </>
-                            )}
-                            {r.status === 'En cours' && (
-                              <>
-                                <button onClick={() => onUpdateReservationStatus(r.id, 'Terminée')}
-                                  className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors" title="Marquer terminée (archiver)">
-                                  <Archive className="w-4 h-4" />
-                                </button>
-                                <button onClick={() => onUpdateReservationStatus(r.id, 'Annulée')}
-                                  className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors" title="Annuler">
-                                  <XCircle className="w-4 h-4" />
-                                </button>
-                              </>
-                            )}
-                            {r.status === 'En attente' && (
-                              <button onClick={() => onUpdateReservationStatus(r.id, 'Confirmée')}
-                                className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Confirmer">
-                                <CheckCircle className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+          <ActivityFeed
+            live={live}
+            upcoming={feed.upcoming}
+            days={shownDays}
+            thumbs={thumbs}
+            currentUser={currentUser}
+            isAdmin={isAdmin}
+            printsOfReservation={id => byReservation.get(id) ?? []}
+            onOpenJob={setOpenJobId}
+            onDeleteJob={j => { setArchiveError(null); setDeletingJob(j); }}
+            onStatus={onUpdateReservationStatus}
+            hasMore={shownCount < feed.days.reduce((n, d) => n + d.items.length, 0)}
+            onShowMore={() => setLimit(limit + PAGE)}
+            empty={query ? 'Aucune impression ni réservation ne correspond à la recherche.'
+              : feedFilter === 'deduct' ? 'Aucune impression à déduire du stock.'
+              : feedFilter === 'reservations' ? 'Aucune réservation.'
+              : feedFilter === 'prints' ? 'Aucune impression enregistrée pour le moment.'
+              : 'Aucune impression ni réservation pour le moment.'}
+          />
         )}
       </div>
-
-      {/* ── Archive des impressions (pont Raspberry du FabLab) ─────────────── */}
-      {printJobs.length > 0 && (
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200">
-          <button
-            onClick={() => setShowArchive(!showArchive)}
-            className="w-full flex items-center justify-between p-4 sm:px-6 text-left"
-          >
-            <span className="font-bold text-slate-800 flex items-center gap-2">
-              <Box className="w-4 h-4 text-indigo-600" /> Impressions archivées
-              <span className="px-1.5 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500 font-medium">{printJobs.length}</span>
-            </span>
-            <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${showArchive ? 'rotate-90' : ''}`} />
-          </button>
-          {showArchive && (
-            <div className="border-t border-slate-100">
-              <div className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center gap-2">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input type="search" value={archiveSearch} onChange={e => setArchiveSearch(e.target.value)}
-                    placeholder="Rechercher : pièce, projet, classe, élève…"
-                    className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm" />
-                </div>
-                <span className="text-xs text-slate-400">
-                  {archiveRows.length} impression{archiveRows.length > 1 ? 's' : ''}{archiveRows.length > 100 ? ' (100 premières affichées)' : ''}
-                  {filterMachine !== 'all' ? ' · filtrées par machine' : ''}
-                </span>
-              </div>
-              {archiveError && (
-                <div className="mx-4 sm:mx-6 mb-3 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-600 text-sm flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" /> {archiveError}
-                </div>
-              )}
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm text-slate-600">
-                  <thead className="bg-slate-50 text-slate-700 font-semibold">
-                    <tr>
-                      <th className="px-6 py-3">Fin</th>
-                      <th className="px-6 py-3">Imprimante</th>
-                      <th className="px-6 py-3">Pièce</th>
-                      <th className="px-6 py-3 min-w-[260px]">Projet</th>
-                      <th className="px-6 py-3">Durée</th>
-                      <th className="px-6 py-3">Résultat</th>
-                      <th className="px-6 py-3">Réservation</th>
-                      <th className="px-6 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {archiveRows.slice(0, 100).map(j => (
-                      <tr key={j.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setOpenJobId(j.id)}>
-                        <td className="px-6 py-3 text-slate-500 whitespace-nowrap">{fmtShort(j.ended_at)}</td>
-                        <td className="px-6 py-3">{j.printer_name}</td>
-                        <td className="px-6 py-3 font-medium text-slate-900 min-w-[220px] max-w-[340px]">
-                          <div className="flex items-center gap-2.5">
-                            <PieceThumb url={j.job_meta?.thumb ? archiveThumbs[j.job_meta.thumb] : null} meta={j.job_meta} jobName={j.job_name} size="xs" placeholder />
-                            <div className="min-w-0">
-                              <span className="inline-flex items-center gap-1.5 max-w-full">
-                                <span className="truncate">{j.job_name || <span className="text-slate-400 italic font-normal">Sans nom</span>}</span>
-                                {!!j.photos?.length && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400 font-normal shrink-0" title={`${j.photos.length} photo(s)${j.photos.some(isCameraPhoto) ? ', dont la photo de fin prise par la caméra' : ''}`}>
-                                    <Camera className="w-3 h-3" />{j.photos.length}
-                                  </span>
-                                )}
-                              </span>
-                              {modelTitle(j.job_name, j.job_meta) && (
-                                <div className="text-xs text-slate-500 font-normal truncate" title={`Modèle : ${modelTitle(j.job_name, j.job_meta)}`}>
-                                  {modelTitle(j.job_name, j.job_meta)}
-                                </div>
-                              )}
-                              {objectsText(j.job_meta) && (
-                                <div className="text-xs text-slate-400 font-normal truncate" title={`Objets : ${objectsText(j.job_meta)}`}>
-                                  {objectsText(j.job_meta)}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-6 py-3 min-w-[260px] max-w-[420px]">
-                          {j.project ? <div className="line-clamp-2 text-slate-800" title={j.project}>{j.project}</div> : <span className="text-slate-300">—</span>}
-                          {j.class_name && <div className="text-xs text-slate-400 flex items-center gap-1"><GraduationCap className="w-3 h-3" />{j.class_name}</div>}
-                        </td>
-                        <td className="px-6 py-3 text-slate-500 whitespace-nowrap">{duration(j) || '—'}</td>
-                        <td className="px-6 py-3">
-                          <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium border ${RESULT_STYLES[j.result]}`} title={j.error_code ? `Code erreur ${j.error_code}` : undefined}>
-                            {PRINT_RESULT_LABEL[j.result]}
-                          </span>
-                          {j.stock_deduction ? (
-                            <div className="text-[10px] text-emerald-600 mt-0.5" title={`Filament déduit du stock par ${j.stock_deduction.by}`}>Stock ✓</div>
-                          ) : needsDeduction(j) ? (
-                            <div className="text-[10px] text-amber-600 font-semibold mt-0.5" title="Filament consommé à déduire du stock (ouvrir la fiche)">À déduire</div>
-                          ) : null}
-                        </td>
-                        <td className="px-6 py-3 text-slate-500">
-                          {j.reserved_by || <span className="text-slate-300">Hors réservation</span>}
-                          {j.launched_by && j.launched_by !== j.reserved_by && <div className="text-xs text-slate-400">lancée par {j.launched_by}</div>}
-                        </td>
-                        <td className="px-6 py-3 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
-                          <button onClick={() => setOpenJobId(j.id)} title="Voir et compléter (projet, photos…)"
-                            className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors">
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          {canDeletePrintJob(j, currentUser) && (
-                            <button onClick={() => { setArchiveError(null); setDeletingJob(j); }} title="Supprimer (impression annulée)"
-                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors">
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                    {archiveRows.length === 0 && (
-                      <tr><td colSpan={8} className="px-6 py-8 text-center text-slate-400">Aucune impression ne correspond.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
 
       {openJob && printArchive && (
         <PrintJobModal

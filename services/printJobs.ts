@@ -114,7 +114,7 @@ export const forwardContent = (job: PrintJob, by: string, note = '') => {
   if (job.notes) lines.push(`Remarques : ${job.notes}`);
   if (job.photos?.length) {
     const cam = job.photos.filter(isCameraPhoto).length;
-    lines.push(`Photos : ${job.photos.length}${cam ? ` (dont ${cam === 1 ? 'celle' : cam} de la caméra en fin d'impression)` : ''}, visibles dans FabStock (Réservations → Impressions archivées)`);
+    lines.push(`Photos : ${job.photos.length}${cam ? ` (dont ${cam === 1 ? 'celle' : cam} de la caméra en fin d'impression)` : ''}, visibles dans FabStock (Activité machines)`);
   }
   const msg = note.trim();
   return {

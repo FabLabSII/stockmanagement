@@ -419,7 +419,7 @@ const App: React.FC = () => {
                   {currentView === 'dashboard' && 'Dashboard'}
                   {currentView === 'inventory' && 'Inventaire'}
                   {currentView === 'loans' && 'Prêts & Emprunts'}
-                  {currentView === 'reservations' && 'Réservations'}
+                  {currentView === 'reservations' && 'Activité des machines'}
                   {currentView === 'orders' && 'Bon de Commande'}
                   {currentView === 'machines' && 'Équipements'}
                   {currentView === 'maintenance' && 'Maintenance'}

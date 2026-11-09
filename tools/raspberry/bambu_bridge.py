@@ -9,8 +9,8 @@ Tourne en permanence sur un Raspberry Pi branché au réseau du lycée :
     vieillit, FabStock sait que le pont est hors ligne ;
   • lit dès son démarrage le fichier .3mf de chaque impression (FTPS local, port 990) : vignette du
     plateau (stockage Supabase print-thumbnails), objets, titre, filament prévu ;
-  • photographie le plateau à la fin de chaque impression (caméra, RTSPS local port 322, ffmpeg) :
-    stockage Supabase print-photos, avec les photos ajoutées dans FabStock.
+  • photographie le plateau pendant chaque impression (caméra, RTSPS local port 322, ffmpeg) et archive
+    la dernière image à la fin : stockage Supabase print-photos, avec les photos ajoutées dans FabStock.
 
 Aucun compte ni token Bambu : seulement l'IP et le code d'accès affichés sur l'imprimante.
 
@@ -29,8 +29,9 @@ Configuration : variables d'environnement (fichier /etc/fabstock-bridge.env via 
     EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, EMAILJS_PRIVATE_KEY
                         mail en fin / échec d'impression (vides : notifications désactivées)
     CAMERA_PHOTO=1      photo réelle du plateau en fin d'impression (caméra, option « LAN Only Liveview »
-                        de l'imprimante, ffmpeg requis) ; 0 pour la désactiver. CAMERA_DELAY_S=5 : attente
-                        après la fin (plateau qui descend)
+                        de l'imprimante, ffmpeg requis) ; 0 pour la désactiver. Prise pendant l'impression,
+                        au début d'une couche (au plus toutes les CAMERA_INTERVAL_S=120 s, et aux deux
+                        dernières couches) : la dernière est archivée à la fin
     NOTIFY_ROLES=Admin  rôles prévenus (séparés par des virgules), ainsi que la personne qui a réservé
                         l'imprimante (NOTIFY_RESERVER=0 pour ne pas la prévenir). Les Admin transfèrent
                         ensuite le mail depuis FabStock à d'autres personnes s'ils le souhaitent.
@@ -117,7 +118,10 @@ FILE_MAX_TRIES = 10
 # Photo réelle du plateau à la fin de chaque impression (caméra de l'imprimante, flux local RTSPS)
 CAMERA_PHOTO = os.environ.get("CAMERA_PHOTO", "1") != "0"
 CAMERA_PORT = int(os.environ.get("BAMBU_CAMERA_PORT", "322"))
-CAMERA_DELAY_S = float(os.environ.get("CAMERA_DELAY_S", "5"))   # laisse le plateau finir de descendre
+# Photos prises PENDANT l'impression, au début d'une couche : à la fin, la X1C descend le plateau tout en bas
+# (G-code de fin) avant d'annoncer FINISH, la pièce sort alors du champ de la caméra
+CAMERA_INTERVAL_S = float(os.environ.get("CAMERA_INTERVAL_S", "120"))   # au plus une photo toutes les 2 min
+CAMERA_LAYER_WINDOW_S = 30   # photo seulement dans les 30 s qui suivent un changement de couche
 
 
 def log(msg: str):
@@ -179,6 +183,12 @@ class PrinterState:
         self.job_percent = 0                   # avancement maximal observé
         self.job_layer: int | None = None      # couche en cours (dernière transmise pendant l'impression)
         self.job_total_layers = 0
+        self.layer_changed_at = 0.0            # time.monotonic() du dernier changement de couche
+        # Photos de la caméra pendant l'impression : la plus récente est archivée à la fin
+        self.job_photo: bytes | None = None
+        self.job_photo_at: float | None = None   # heure (epoch) de cette photo
+        self.photo_layer: int | None = None      # couche de la dernière photo
+        self.photo_last_at, self.photo_busy, self.photo_paused = 0.0, False, False
         # Fichier de l'impression : clé (chemin de la vignette sans extension), contenu publié (vignette,
         # objets…) de l'impression en cours ou de la dernière imprimée, essais de lecture
         self.job_key: str | None = None
@@ -241,11 +251,17 @@ class PrinterState:
                 self.job_meta = None
                 self.file_tries, self.file_next_try, self.file_busy = 0, 0.0, False
                 self.job_layer, self.job_total_layers = None, 0
+                self._reset_photos()
+            if after == "RUNNING":
+                self.photo_paused = False   # reprise : la prochaine pause sera photographiée
             # Couche en cours : lue dans le rapport lui-même (jamais une valeur restée de l'impression précédente)
             if after in ("RUNNING", "PAUSE", "PAUSED"):
                 try:
                     if "layer_num" in report:
-                        self.job_layer = max(0, int(report["layer_num"]))
+                        layer = max(0, int(report["layer_num"]))
+                        if layer != self.job_layer:
+                            self.layer_changed_at = now
+                        self.job_layer = layer
                     if "total_layer_num" in report:
                         self.job_total_layers = max(0, int(report["total_layer_num"]))
                 except (TypeError, ValueError):
@@ -258,6 +274,46 @@ class PrinterState:
                 self.stopped_by = None
                 self.job_slots, self.job_used, self.job_span, self.job_percent = {}, [], {}, 0
                 self.job_layer, self.job_total_layers = None, 0
+                self._reset_photos()
+
+    def _reset_photos(self):
+        self.job_photo, self.job_photo_at, self.photo_layer = None, None, None
+        self.photo_last_at, self.photo_busy, self.photo_paused = 0.0, False, False
+
+    def photo_request(self, now: float) -> str | None:
+        """Photo du plateau à prendre maintenant (clé de l'impression), sinon None. Uniquement pendant
+        l'impression, au début d'une couche (le plateau est alors à sa place ; pendant le G-code de fin, l'état
+        reste RUNNING mais la couche ne change plus) : au plus toutes les CAMERA_INTERVAL_S, et toujours aux deux
+        dernières couches ; une photo à chaque mise en pause."""
+        with self.lock:
+            state = self.data.get("gcode_state")
+            if self.job_started is None or not self.job_key or self.photo_busy:
+                return None
+            if state in ("PAUSE", "PAUSED"):
+                if self.photo_paused:
+                    return None
+                self.photo_paused = True
+            elif state == "RUNNING":
+                layer = self.job_layer
+                if layer is None or layer == self.photo_layer or now - self.layer_changed_at > CAMERA_LAYER_WINDOW_S:
+                    return None
+                last_layers = bool(self.job_total_layers) and layer >= self.job_total_layers - 1
+                if self.photo_layer is not None and not last_layers and now - self.photo_last_at < CAMERA_INTERVAL_S:
+                    return None
+                self.photo_layer = layer
+            else:
+                return None
+            self.photo_busy, self.photo_last_at = True, now
+            return self.job_key
+
+    def photo_result(self, key: str, image: bytes | None, wall: float | None = None):
+        """Photo prise : gardée si l'impression est toujours en cours (sinon le plateau a pu descendre)."""
+        with self.lock:
+            if key != self.job_key:
+                return
+            self.photo_busy = False
+            if image and self.job_started is not None:
+                self.job_photo, self.job_photo_at = image, time.time() if wall is None else wall
 
     def _track_job(self):
         """Pendant une impression : bobines au début et à la fin, emplacements utilisés, avancement."""
@@ -299,6 +355,7 @@ class PrinterState:
             "gcode_file": d.get("gcode_file") or "", "subtask": d.get("subtask_name") or "",
             "key": self.job_key, "meta": self.job_meta,
             "layer": self.job_layer, "total_layers": self.job_total_layers,
+            "photo_image": self.job_photo, "photo_at": self.job_photo_at,
             # Objets annulés pendant l'impression (identifiants, depuis l'écran ou Bambu Studio)
             "skipped_ids": [str(i) for i in d.get("s_obj") or [] if isinstance(i, (int, str))],
         }
@@ -1243,12 +1300,12 @@ def format_event(event: dict, reservation: dict | None = None) -> dict:
     if format_filaments(event.get("filaments") or []):
         lines.append(format_filaments(event["filaments"]))
     if event.get("photo"):
-        lines.append("Photo : prise par la caméra de l'imprimante à la fin, visible dans FabStock "
-                     "(Réservations → Impressions archivées → fiche de l'impression)")
+        lines.append("Photo : dernière image de la caméra pendant l'impression, visible dans FabStock "
+                     "(Activité machines → fiche de l'impression)")
     if reservation:
         classe = f" ({reservation['reservedClass']})" if reservation.get("reservedClass") else ""
         lines += [f"Réservation : {reservation.get('reservedBy', '')}{classe}",
-                  "Transférer à d'autres personnes : FabStock → Réservations → Impressions archivées"]
+                  "Transférer à d'autres personnes : FabStock → Activité machines → fiche de l'impression"]
     else:
         lines.append("Réservation : aucune — indiquez qui a lancé l'impression dans FabStock, puis transférez-lui ce mail")
     what = f"de la pièce « {event['file']} »" if event["file"] else "en cours"
@@ -1396,7 +1453,6 @@ class JobFiles:
 # ─── Caméra : photo réelle en fin d'impression ────────────────────────────────
 
 CAMERA_TIMEOUT_S = 40
-LIGHT_WAIT_S = 2                 # éclairage allumé pour la photo : le temps que l'image s'adapte
 PHOTO_MAX_BYTES = 4_500_000      # limite du stockage print-photos : 5 Mo
 JPEG_MAGIC = b"\xff\xd8\xff"
 
@@ -1415,18 +1471,17 @@ def ffmpeg_command(url: str, ffmpeg: str = "ffmpeg") -> list[str]:
 
 
 class Camera:
-    """Photo réelle du plateau à la fin de chaque impression : une image du flux vidéo local de
-    l'imprimante (RTSPS, port 322), extraite par ffmpeg. L'éclairage de la chambre est allumé le temps
-    de la photo s'il était éteint. Désactivée par CAMERA_PHOTO=0, ou si ffmpeg n'est pas installé."""
+    """Photos réelles du plateau pendant l'impression : une image du flux vidéo local de l'imprimante
+    (RTSPS, port 322), extraite par ffmpeg, au début d'une couche (voir PrinterState.photo_request). La plus
+    récente est archivée à la fin de l'impression. Désactivée par CAMERA_PHOTO=0, ou si ffmpeg n'est pas installé."""
 
-    def __init__(self, printers: dict[str, dict], clients: dict | None = None, states: dict | None = None,
-                 enabled: bool = CAMERA_PHOTO, run=subprocess.run, which=shutil.which, sleep=time.sleep,
-                 delay: float = CAMERA_DELAY_S):
-        self.printers, self.clients, self.states = printers, clients or {}, states or {}
-        self.enabled, self.run, self.sleep, self.delay = enabled, run, sleep, delay
+    def __init__(self, printers: dict[str, dict], states: dict | None = None, enabled: bool = CAMERA_PHOTO,
+                 run=subprocess.run, which=shutil.which, spawn=None):
+        self.printers, self.states = printers, states or {}
+        self.enabled, self.run = enabled, run
         self.ffmpeg = which("ffmpeg") if enabled else None
         self.warned: set[str] = set()   # problèmes déjà signalés : une ligne de journal par cause et par imprimante
-        self.seq = 0
+        self.spawn = spawn or (lambda fn, *args: threading.Thread(target=fn, args=args, daemon=True).start())
 
     def status(self) -> str:
         if not self.enabled:
@@ -1438,16 +1493,23 @@ class Camera:
             self.warned.add(key)
             log(msg)
 
-    def _light(self, serial: str, command: str):
-        client = self.clients.get(serial)
-        if client is not None:
-            self.seq += 1   # identifiant hors « fabstock-… » : pas d'accusé de réception attendu
-            client.publish(f"device/{serial}/request", json.dumps(build_command(command, f"photo-{self.seq}")), qos=1)
+    def poll(self, now: float):
+        """Prend en arrière-plan les photos demandées par les imprimantes qui impriment."""
+        if not self.enabled or not self.ffmpeg:
+            return
+        for serial, state in self.states.items():
+            key = state.photo_request(now)
+            if key:
+                self.spawn(self._capture, serial, state, key)
 
-    def _light_needed(self, serial: str) -> bool:
-        """Éclairage de la chambre éteint (et imprimante connectée) : à allumer pour la photo."""
-        state, client = self.states.get(serial), self.clients.get(serial)
-        return bool(state and client is not None and client.is_connected() and state.light() == "off")
+    def _capture(self, serial: str, state: PrinterState, key: str):
+        image = None
+        try:
+            image = self.snapshot(serial, state.name)
+        except Exception as e:   # ne jamais rester « photo en cours »
+            self._warn(f"{serial}:error", f"⚠️  [{state.name}] caméra : {e}")
+        finally:
+            state.photo_result(key, image)
 
     def snapshot(self, serial: str, name: str) -> bytes | None:
         """Photo JPEG du plateau maintenant, ou None (caméra inaccessible, ffmpeg absent…)."""
@@ -1459,10 +1521,6 @@ class Camera:
             return None
         code = printer.get("code") or ""
         hide = lambda text: text.replace(quote(code, safe=""), "****").replace(code, "****") if code else text
-        light = self._light_needed(serial)
-        if light:
-            self._light(serial, "light_on")
-        self.sleep(max(self.delay, LIGHT_WAIT_S if light else 0))
         try:
             r = self.run(ffmpeg_command(camera_url(printer["ip"], code), self.ffmpeg),
                          capture_output=True, timeout=CAMERA_TIMEOUT_S)
@@ -1473,9 +1531,6 @@ class Camera:
         except OSError as e:
             self._warn(f"{serial}:os", f"⚠️  [{name}] caméra : ffmpeg impossible à lancer ({hide(str(e))})")
             return None
-        finally:
-            if light:
-                self._light(serial, "light_off")
         image = r.stdout or b""
         if r.returncode != 0 or not image.startswith(JPEG_MAGIC):
             detail = (r.stderr or b"").decode("utf-8", "replace").strip().splitlines()
@@ -1504,16 +1559,16 @@ class Notifier:
         self.camera: Camera | None = None    # photo réelle du plateau en fin d'impression
 
     def photo(self, event: dict) -> str | None:
-        """Photo du plateau prise maintenant et enregistrée dans print-photos : chemin, ou None."""
-        if not self.camera or not event.get("key") or not self.supabase:
-            return None
-        image = self.camera.snapshot(event["serial"], event["name"])
-        if not image:
+        """Dernière photo prise pendant l'impression, enregistrée dans print-photos : chemin, ou None."""
+        image = event.get("photo_image")
+        if not image or not event.get("key") or not self.supabase:
             return None
         path = f"camera/{event['key']}.jpg"
         if not self.supabase.upload_photo(path, image):
             return None
-        log(f"📷 [{event['name']}] photo de fin d'impression enregistrée ({max(1, len(image) // 1000)} Ko)")
+        ago = max(0, round(event["ended"] - event["photo_at"])) if event.get("photo_at") else None
+        log(f"📷 [{event['name']}] photo enregistrée ({max(1, len(image) // 1000)} Ko, dernière image pendant "
+            f"l'impression{f', {ago} s avant la fin' if ago is not None else ''})")
         return path
 
     def job_file(self, event: dict) -> dict | None:
@@ -1823,7 +1878,7 @@ def run(printers: list[dict], supabase: Supabase, stop: threading.Event, notifie
 
     commander = Commander(supabase, states, clients, printers)
     files = JobFiles(supabase, {p["serial"]: p for p in printers}, states)   # mêmes objets : code d'accès à jour
-    camera = Camera({p["serial"]: p for p in printers}, clients, states)
+    camera = Camera({p["serial"]: p for p in printers}, states)
     log(f"📷 Photo de fin d'impression : {camera.status()}")
     if notifier:
         notifier.files, notifier.camera = files, camera
@@ -1848,6 +1903,7 @@ def run(printers: list[dict], supabase: Supabase, stop: threading.Event, notifie
                 last_poll = now
 
             files.poll(now)
+            camera.poll(now)
             for s in states.values():
                 for event in s.pop_events():
                     if notifier:  # en arrière-plan : un envoi lent ne retarde pas les statuts
@@ -1955,7 +2011,7 @@ def test_email(supabase: Supabase) -> bool:
 
 def test_photo(printers: list[dict], out_dir: str = "/tmp") -> bool:
     """Prend une photo avec la caméra de chaque imprimante et l'enregistre localement (rien n'est envoyé)."""
-    camera = Camera({p["serial"]: p for p in printers}, delay=0)
+    camera = Camera({p["serial"]: p for p in printers})
     if not camera.ffmpeg:
         print(f"❌ Photo impossible : {camera.status()}")
         return False

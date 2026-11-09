@@ -30,7 +30,7 @@ const NAV_GROUPS = [
     label: 'Équipements',
     items: [
       { id: 'machines',     label: 'Machines',          icon: Cpu },
-      { id: 'reservations', label: 'Réservations',      icon: CalendarClock },
+      { id: 'reservations', label: 'Activité machines', icon: CalendarClock },
       { id: 'maintenance',  label: 'Maintenance',       icon: Wrench },
     ],
   },

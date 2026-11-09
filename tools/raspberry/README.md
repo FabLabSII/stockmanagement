@@ -145,7 +145,7 @@ Le pont publie le **nom de la pièce** en cours (tableau de bord, fiches machine
 d'impression (terminée, échouée ou annulée), ajoute une ligne à la table Supabase `print_jobs` :
 pièce, imprimante, début, fin, résultat, code erreur et réservation FabStock correspondante.
 
-Dans FabStock (*Réservations* → pastille sous la réservation, ou *Impressions archivées*), la fiche
+Dans FabStock (*Activité machines* : fil des impressions et réservations, ou pastille sous la réservation), la fiche
 d'une impression permet de :
 
 - indiquer **qui a lancé l'impression** : indispensable quand elle a été lancée sans réservation
@@ -227,7 +227,7 @@ pour les grammes) et publie :
 - à la fin : les objets **annulés** pendant l'impression (sur l'écran ou dans Bambu Studio).
 
 FabStock les affiche sur la carte de l'imprimante (pendant l'impression, puis « Dernière pièce »), dans
-« Impressions archivées », la fiche de l'impression et la déduction du stock ; le mail de fin indique
+le fil « Activité machines », la fiche de l'impression et la déduction du stock ; le mail de fin indique
 « Modèle : … » et « Objets : … ». Si le fichier n'est pas encore lisible (impression Cloud en cours de
 téléchargement), le pont réessaie chaque minute (10 essais), puis une dernière fois à la fin. Le journal
 indique `📄 fichier lu : … (1 filament(s), roue ×2 · axe, vignette)`.
@@ -235,12 +235,19 @@ Mise en place : `supabase/migrations/20261106150000_print_thumbnails.sql`.
 
 ## Photo réelle en fin d'impression
 
-À la fin de chaque impression (terminée, échouée ou annulée), le pont attend 5 s que le plateau finisse
-de descendre, puis prend **une photo du plateau** avec la caméra de l'imprimante : une image du flux vidéo
-local des X1C (`rtsps://<IP>:322/streaming/live/1`, même code d'accès), extraite par ffmpeg. Si l'éclairage
-de la chambre est éteint, il est allumé le temps de la photo puis éteint. La photo est rangée avec les
-photos ajoutées dans FabStock (stockage privé `print-photos`, `camera/<série>/<heure de début>.jpg`) :
-elle apparaît dans la fiche de l'impression (badge « Caméra »), le mail de fin la signale.
+À la fin d'une impression, la X1C range la tête puis **descend le plateau tout en bas** (G-code de fin)
+avant d'annoncer « terminée » : une photo prise à ce moment ne montre plus la pièce. Le pont photographie
+donc le plateau **pendant l'impression**, au début d'une couche (le plateau est alors à sa place ; pendant le
+G-code de fin, l'imprimante reste « en impression » mais la couche ne change plus) :
+
+- au plus une photo toutes les 2 minutes (`CAMERA_INTERVAL_S=120`), toujours aux **deux dernières couches** ;
+- une photo à chaque **mise en pause** (détection de « spaghetti », pause manuelle…) ;
+- seule la plus récente est gardée, en mémoire (rien n'est écrit sur la carte du Pi).
+
+À la fin (terminée, échouée ou annulée), cette dernière image est rangée avec les photos ajoutées dans
+FabStock (stockage privé `print-photos`, `camera/<série>/<heure de début>.jpg`) : elle apparaît dans la fiche
+de l'impression (badge « Caméra »), le mail de fin la signale. Une image : flux vidéo local des X1C
+(`rtsps://<IP>:322/streaming/live/1`, même code d'accès), extraite par ffmpeg.
 
 Mise en place (une fois) :
 
@@ -252,7 +259,8 @@ Mise en place (une fois) :
    (avec `sudo`, le fichier de configuration n'étant lisible que par root) → `/tmp/fabstock-photo-*.jpg`.
 
 `--check` indique si ffmpeg est présent et si la caméra de chaque imprimante répond. Le journal indique
-`📷 photo de fin d'impression enregistrée (… Ko)`, ou une seule fois par cause : `caméra inaccessible`.
+`📷 photo enregistrée (… Ko, dernière image pendant l'impression, … s avant la fin)`, ou une seule fois par
+cause : `caméra inaccessible`.
 Désactiver : `CAMERA_PHOTO=0` dans `/etc/fabstock-bridge.env`. La caméra ne filme que l'intérieur de
 l'imprimante ; les photos ne sont visibles que des utilisateurs connectés à FabStock.
 

@@ -202,8 +202,8 @@ const Dashboard: React.FC<DashboardProps> = ({
             <div className="flex items-center gap-3">
               <div className="p-3 rounded-xl bg-violet-100 text-violet-600 shrink-0"><CalendarClock className="w-5 h-5" /></div>
               <div>
-                <p className="text-xs font-medium text-slate-500">Réservations machines</p>
-                <p className="text-xl font-black text-slate-800">{s.upcomingReservations} à venir</p>
+                <p className="text-xs font-medium text-slate-500">Activité machines</p>
+                <p className="text-xl font-black text-slate-800">{s.upcomingReservations} réservation{s.upcomingReservations > 1 ? 's' : ''} à venir</p>
               </div>
             </div>
             <ArrowRight className="w-4 h-4 text-slate-200 shrink-0 group-hover:text-violet-400 transition-colors" />

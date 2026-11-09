@@ -132,7 +132,7 @@ class MailContent(unittest.TestCase):
         self.assertIn("Début : 03/11/2026 14:00", c["details"])
         self.assertIn("Durée : 2 h 00 min", c["details"])
         self.assertIn("Réservation : léa martin (1ère STI2D)", c["details"])
-        self.assertIn("Impressions archivées", c["details"])
+        self.assertIn("Activité machines", c["details"])
 
     def test_echec(self):
         c = b.format_event({**EVENT, "kind": "failed", "error": 0x0500C011, "file": "", "started": None})
@@ -912,24 +912,21 @@ class Proc:
     def __init__(self, code=0, out=b"", err=b""): self.returncode, self.stdout, self.stderr = code, out, err
 
 
-def camera(results, light=None, connected=True, enabled=True, ffmpeg="/usr/bin/ffmpeg"):
+def camera(results, enabled=True, ffmpeg="/usr/bin/ffmpeg", states=None):
     """Caméra avec ffmpeg imité : `results` = réponses successives (Proc ou exception)."""
-    p = printer()
-    if light:
-        p.merge({"gcode_state": "FINISH", "lights_report": [{"node": "chamber_light", "mode": light}]}, 1, wall=T0)
-    client, calls, sleeps = FakeClient(connected), [], []
+    calls = []
     def run(cmd, capture_output, timeout):
         calls.append(cmd)
         r = results.pop(0)
         if isinstance(r, Exception):
             raise r
         return r
-    cam = b.Camera({p.serial: {"ip": "192.0.2.5", "code": "AB12cd34"}}, {p.serial: client}, {p.serial: p},
-                   enabled=enabled, run=run, which=lambda name: ffmpeg, sleep=sleeps.append, delay=5)
-    return cam, client, calls, sleeps
+    cam = b.Camera({"A1SERIAL": {"ip": "192.0.2.5", "code": "AB12cd34"}}, states, enabled=enabled, run=run,
+                   which=lambda name: ffmpeg, spawn=lambda fn, *args: fn(*args))
+    return cam, calls
 
 
-class CameraPhoto(unittest.TestCase):
+class CameraSnapshot(unittest.TestCase):
     def test_commande_ffmpeg(self):
         url = b.camera_url("192.0.2.5", "AB12cd34")
         self.assertEqual(url, "rtsps://bblp:AB12cd34@192.0.2.5:322/streaming/live/1")
@@ -942,32 +939,13 @@ class CameraPhoto(unittest.TestCase):
         self.assertIn("%2F", b.camera_url("ip", "a/b"))                     # code d'accès échappé
 
     def test_photo_prise(self):
-        cam, client, calls, sleeps = camera([Proc(out=JPEG)], light="on")
+        cam, calls = camera([Proc(out=JPEG)])
         self.assertEqual(cam.snapshot("A1SERIAL", "X1C"), JPEG)
         self.assertEqual(calls[0][calls[0].index("-i") + 1], "rtsps://bblp:AB12cd34@192.0.2.5:322/streaming/live/1")
-        self.assertEqual(sleeps, [5])                                        # plateau qui finit de descendre
-        self.assertEqual(client.sent, [])                                    # éclairage déjà allumé : rien à faire
-
-    def test_eclairage_allume_le_temps_de_la_photo(self):
-        cam, client, calls, _ = camera([Proc(out=JPEG)], light="off")
-        cam.snapshot("A1SERIAL", "X1C")
-        modes = [m["system"]["led_mode"] for _, m in client.sent]
-        self.assertEqual(modes, ["on", "off"])
-        self.assertTrue(all(not m["system"]["sequence_id"].startswith("fabstock-") for _, m in client.sent))
-
-    def test_eclairage_remis_meme_en_cas_d_echec(self):
-        cam, client, _, _ = camera([b.subprocess.TimeoutExpired("ffmpeg", 40)], light="off")
-        self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
-        self.assertEqual([m["system"]["led_mode"] for _, m in client.sent], ["on", "off"])
-
-    def test_imprimante_deconnectee_eclairage_inchange(self):
-        cam, client, _, _ = camera([Proc(out=JPEG)], light="off", connected=False)
-        self.assertEqual(cam.snapshot("A1SERIAL", "X1C"), JPEG)
-        self.assertEqual(client.sent, [])
 
     def test_camera_inaccessible_signalee_une_fois_sans_le_code(self):
         err = b"rtsps://bblp:AB12cd34@192.0.2.5:322/streaming/live/1: Connection refused\n"
-        cam, _, calls, _ = camera([Proc(1, err=err), Proc(1, err=err), Proc(out=JPEG), Proc(1, err=err)])
+        cam, _ = camera([Proc(1, err=err), Proc(1, err=err), Proc(out=JPEG), Proc(1, err=err)])
         logs = []
         old, b.log = b.log, logs.append
         try:
@@ -984,7 +962,7 @@ class CameraPhoto(unittest.TestCase):
             b.log = old
 
     def test_reponse_qui_n_est_pas_une_image(self):
-        cam, *_ = camera([Proc(0, out=b"<html>"), Proc(-9)])
+        cam, _ = camera([Proc(0, out=b"<html>"), Proc(-9), b.subprocess.TimeoutExpired("ffmpeg", 40)])
         self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
         logs = []
         old, b.log = b.log, logs.append
@@ -992,23 +970,125 @@ class CameraPhoto(unittest.TestCase):
             cam.warned.clear()
             self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
             self.assertIn("mémoire", logs[0])                                # tué par la limite du service
+            self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))               # délai dépassé
         finally:
             b.log = old
 
     def test_photo_trop_lourde(self):
-        cam, *_ = camera([Proc(out=JPEG + b"0" * b.PHOTO_MAX_BYTES)])
+        cam, _ = camera([Proc(out=JPEG + b"0" * b.PHOTO_MAX_BYTES)])
         self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
 
     def test_sans_ffmpeg_ou_desactivee(self):
-        cam, _, calls, _ = camera([], ffmpeg=None)
+        cam, calls = camera([], ffmpeg=None)
         self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
         self.assertIn("ffmpeg absent", cam.status())
-        cam, _, calls, _ = camera([], enabled=False)
+        cam, calls = camera([], enabled=False)
         self.assertIsNone(cam.snapshot("A1SERIAL", "X1C"))
         self.assertEqual((calls, cam.status()), ([], "désactivée (CAMERA_PHOTO=0)"))
-        cam, _, calls, _ = camera([])
+        cam, calls = camera([])
         self.assertIsNone(cam.snapshot("INCONNUE", "?"))                    # imprimante non configurée
         self.assertEqual(calls, [])
+
+
+def printing(layers=50, t=0.0):
+    p = printer()
+    p.merge({"gcode_state": "PREPARE", "subtask_name": "roue", "gcode_start_time": "1762430000"}, t, wall=T0)
+    p.merge({"gcode_state": "RUNNING", "layer_num": 1, "total_layer_num": layers}, t + 1, wall=T0 + 1)
+    return p
+
+
+def layer(p, n, t, **extra):
+    p.merge({"layer_num": n, **extra}, t, wall=T0 + t)
+
+
+class PhotoTiming(unittest.TestCase):
+    """Photos prises pendant l'impression, au début d'une couche : jamais pendant la descente du plateau."""
+
+    def take(self, p, t, image=JPEG):
+        key = p.photo_request(t)
+        if key:
+            p.photo_result(key, image, wall=T0 + t)
+        return key is not None
+
+    def test_premiere_couche_puis_au_plus_toutes_les_2_minutes(self):
+        p = printing()
+        self.assertTrue(self.take(p, 2))                       # début de la 1re couche
+        self.assertFalse(self.take(p, 10))                     # même couche
+        layer(p, 2, 60)
+        self.assertFalse(self.take(p, 61))                     # moins de 2 min depuis la précédente
+        layer(p, 3, 125)
+        self.assertTrue(self.take(p, 126))
+        self.assertEqual(p.photo_layer, 3)
+
+    def test_jamais_loin_d_un_changement_de_couche(self):
+        p = printing()
+        self.take(p, 2)
+        layer(p, 2, 60)
+        self.assertFalse(self.take(p, 200))                    # 2 min écoulées, mais la couche a commencé il y a 140 s
+
+    def test_deux_dernieres_couches_toujours(self):
+        p = printing(layers=10)
+        self.take(p, 2)
+        layer(p, 9, 20)
+        self.assertTrue(self.take(p, 21))                      # avant-dernière couche : même avant 2 min
+        layer(p, 10, 40)
+        self.assertTrue(self.take(p, 41))                      # dernière couche
+        self.assertFalse(self.take(p, 80))                     # G-code de fin : état RUNNING, couche inchangée
+
+    def test_fin_d_impression_derniere_photo_archivee(self):
+        p = printing(layers=10)
+        self.take(p, 2, b"\xff\xd8\xffcouche1")
+        layer(p, 10, 300)
+        self.take(p, 301, b"\xff\xd8\xffcouche10")
+        p.merge({"gcode_state": "RUNNING", "mc_percent": 100}, 330, wall=T0 + 330)   # descente du plateau
+        self.assertIsNone(p.photo_request(331))
+        p.merge({"gcode_state": "FINISH"}, 360, wall=T0 + 360)
+        [e] = p.pop_events()
+        self.assertEqual((e["photo_image"], e["photo_at"]), (b"\xff\xd8\xffcouche10", T0 + 301))
+        self.assertIsNone(p.job_photo)                          # oubliée pour l'impression suivante
+
+    def test_photo_arrivee_apres_la_fin_ignoree(self):
+        p = printing()
+        key = p.photo_request(2)
+        p.merge({"gcode_state": "FAILED"}, 3, wall=T0 + 3)
+        p.photo_result(key, JPEG, wall=T0 + 4)
+        self.assertIsNone(p.job_photo)
+        self.assertIsNone(p.pop_events()[0]["photo_image"])
+
+    def test_une_photo_a_chaque_mise_en_pause(self):
+        p = printing()
+        self.take(p, 2)
+        p.merge({"gcode_state": "PAUSE"}, 30, wall=T0 + 30)
+        self.assertTrue(self.take(p, 31))                      # pause (détection de « spaghetti »…) : photo
+        self.assertFalse(self.take(p, 300))                    # une seule par pause
+        p.merge({"gcode_state": "RUNNING", "layer_num": 2}, 400, wall=T0 + 400)
+        p.merge({"gcode_state": "PAUSE"}, 500, wall=T0 + 500)
+        self.assertTrue(self.take(p, 501))
+
+    def test_une_photo_a_la_fois(self):
+        p = printing()
+        self.assertIsNotNone(p.photo_request(2))
+        layer(p, 2, 200)
+        self.assertIsNone(p.photo_request(201))                # la précédente n'est pas encore revenue
+
+    def test_pas_de_photo_hors_impression(self):
+        p = printer()
+        p.merge({"gcode_state": "IDLE", "layer_num": 5}, 1, wall=T0)
+        self.assertIsNone(p.photo_request(2))
+        p.merge({"gcode_state": "PREPARE", "subtask_name": "roue"}, 3, wall=T0 + 3)
+        self.assertIsNone(p.photo_request(4))                  # préparation : pas encore de couche
+
+    def test_camera_prend_les_photos_demandees(self):
+        p = printing()
+        cam, calls = camera([Proc(out=JPEG), Proc(1, err=b"refused")], states={"A1SERIAL": p})
+        cam.poll(2)
+        self.assertEqual((len(calls), p.job_photo), (1, JPEG))
+        layer(p, 2, 200)
+        cam.poll(201)                                          # échec : la photo précédente est gardée
+        self.assertEqual((len(calls), p.job_photo, p.photo_busy), (2, JPEG, False))
+        cam2, calls2 = camera([], ffmpeg=None, states={"A1SERIAL": printing()})
+        cam2.poll(2)
+        self.assertEqual(calls2, [])                           # sans ffmpeg : rien
 
 
 class FakeStorageWithPhotos(FakeStorage):
@@ -1017,49 +1097,46 @@ class FakeStorageWithPhotos(FakeStorage):
 
 
 class EndPhoto(unittest.TestCase):
-    def finished(self, kind="FINISH"):
-        p = printer()
-        running(p, gcode_start_time="1762430000")
-        p.merge({"gcode_state": kind}, 3, wall=T0 + 3600)
+    def finished(self, kind="FINISH", photo=JPEG):
+        p = printing(layers=10)
+        key = p.photo_request(2)
+        p.photo_result(key, photo, wall=T0 + 2)
+        p.merge({"gcode_state": kind}, 3, wall=T0 + 600)
         return p, p.pop_events()[0]
-
-    def notifier(self, storage, results):
-        cam, *_ = camera(results)
-        n = b.Notifier(storage, env={})
-        n.camera = cam
-        return n
 
     def test_photo_archivee_et_annoncee(self):
         storage = FakeStorageWithPhotos()
         _, e = self.finished()
-        self.notifier(storage, [Proc(out=JPEG)]).notify(e)
+        logs = []
+        old, b.log = b.log, logs.append
+        try:
+            b.Notifier(storage, env={}).notify(e)
+        finally:
+            b.log = old
         self.assertEqual(storage.photos, [("camera/A1SERIAL/1762430000.jpg", JPEG)])
         self.assertEqual(storage.rows[0]["photos"], ["camera/A1SERIAL/1762430000.jpg"])
-        self.assertIn("Photo : prise par la caméra", b.format_event(e)["details"])
+        self.assertIn("Photo : dernière image de la caméra pendant l'impression", b.format_event(e)["details"])
+        self.assertTrue(any("598 s avant la fin" in line for line in logs), logs)
 
     def test_photo_aussi_en_cas_d_echec(self):
         storage = FakeStorageWithPhotos()
         _, e = self.finished("FAILED")
-        self.notifier(storage, [Proc(out=JPEG)]).notify(e)
-        self.assertEqual(storage.rows[0]["result"], "failed")
-        self.assertEqual(len(storage.rows[0]["photos"]), 1)                 # on voit ce qui a raté
+        b.Notifier(storage, env={}).notify(e)
+        self.assertEqual((storage.rows[0]["result"], len(storage.rows[0]["photos"])), ("failed", 1))
 
     def test_sans_photo_l_archive_part_quand_meme(self):
-        for storage, results in ((FakeStorageWithPhotos(photo_ok=False), [Proc(out=JPEG)]),
-                                 (FakeStorageWithPhotos(), [Proc(1, err=b"refused")]),
-                                 (FakeStorageWithPhotos(), [RuntimeError("inattendu")])):
-            _, e = self.finished()
-            self.notifier(storage, results).notify(e)
+        for storage, photo in ((FakeStorageWithPhotos(photo_ok=False), JPEG), (FakeStorageWithPhotos(), None)):
+            _, e = self.finished(photo=photo)
+            b.Notifier(storage, env={}).notify(e)
             self.assertEqual(len(storage.rows), 1)
             self.assertNotIn("photos", storage.rows[0])
             self.assertNotIn("Photo :", b.format_event(e)["details"])
 
     def test_pas_de_photo_pour_une_alerte_de_code(self):
         storage = FakeStorageWithPhotos()
-        n = self.notifier(storage, [])
         p = printer()
         p.set_auth_error(True, wall=T0)
-        n.notify(p.pop_events()[0])
+        b.Notifier(storage, env={}).notify(p.pop_events()[0])
         self.assertEqual((storage.photos, storage.rows), ([], []))
 
     def test_stockages_independants(self):

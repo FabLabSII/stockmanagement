@@ -255,7 +255,7 @@ const PrintJobModal: React.FC<PrintJobModalProps> = ({ job, archive, currentUser
                       : <div className="w-full h-full flex items-center justify-center"><Loader2 className="w-5 h-5 text-slate-300 animate-spin" /></div>}
                     {isCameraPhoto(p) && (
                       <span className="absolute bottom-1 left-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-900/70 text-white text-[10px] font-medium pointer-events-none"
-                        title="Prise automatiquement par la caméra de l'imprimante à la fin de l'impression">
+                        title="Dernière image prise automatiquement par la caméra pendant l'impression (avant la descente du plateau)">
                         <Camera className="w-3 h-3" /> Caméra · fin d'impression
                       </span>
                     )}
