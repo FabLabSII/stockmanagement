@@ -14,8 +14,17 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 echo "📦 Dépendances (paquets Debian, pas de pip)…"
-apt-get update -qq
-apt-get install -y -qq python3 python3-paho-mqtt python3-requests >/dev/null
+PKGS=(python3 python3-paho-mqtt python3-requests)
+if dpkg -s "${PKGS[@]}" >/dev/null 2>&1; then
+  # Déjà installées : pas d'accès aux dépôts Debian (la mise à jour nocturne n'en dépend pas ;
+  # les mises à jour de sécurité passent par unattended-upgrades)
+  echo "   ↳ déjà installées"
+else
+  if ! apt-get update -qq; then
+    echo "⚠️  apt-get update impossible (réseau ou dépôts Debian injoignables) : essai avec la liste actuelle" >&2
+  fi
+  apt-get install -y -qq "${PKGS[@]}" >/dev/null
+fi
 if ! command -v ffmpeg >/dev/null; then
   # Volontairement non installé ici (paquet volumineux) : à installer à la main si l'on veut la photo
   echo "ℹ️  ffmpeg absent : pas de photo de fin d'impression. Pour l'activer : sudo apt install ffmpeg"

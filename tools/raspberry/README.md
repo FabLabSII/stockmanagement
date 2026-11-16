@@ -55,8 +55,24 @@ et le Pi en filaire, ou demander à l'admin d'autoriser le port 22 entre eux.
 
 Mise à jour automatique : `journalctl -u fabstock-update` pour l'historique,
 `sudo systemctl start fabstock-update` pour la lancer tout de suite. Ne pas modifier à la main les
-fichiers du dossier `~/stockmanagement` : la mise à jour automatique s'arrêterait (elle le signale
-dans son journal).
+fichiers du dossier `~/stockmanagement` : la mise à jour automatique s'arrêterait (son journal donne
+l'erreur de `git pull` et la liste des fichiers modifiés). Une installation interrompue (coupure réseau…)
+est refaite au passage suivant ; les paquets Debian déjà présents ne sont pas re-téléchargés.
+
+### Accès du Pi à GitHub (dépôt privé)
+
+Le pare-feu du lycée coupe SSH, y compris sur le port 443 (`kex_exchange_identification: Connection closed`,
+constaté le 16/11/2026) : le Pi récupère le dépôt en **HTTPS**, avec un jeton GitHub *fine-grained* en
+lecture seule, limité à ce dépôt (Contents : Read-only), rangé dans `/home/lgbra/.git-credentials` (droits 600)
+et déclaré dans la configuration du dépôt (indépendante de l'utilisateur qui lance la mise à jour) :
+
+```
+git -C ~/stockmanagement remote set-url origin https://github.com/FabLabSII/stockmanagement.git
+git -C ~/stockmanagement config credential.helper "store --file /home/lgbra/.git-credentials"
+```
+
+À l'expiration du jeton, la mise à jour échoue (« Authentication failed » dans `journalctl -u fabstock-update`) :
+en créer un nouveau et remplacer la ligne de `/home/lgbra/.git-credentials`.
 
 ## Fichiers
 
