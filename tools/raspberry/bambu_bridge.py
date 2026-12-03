@@ -16,7 +16,9 @@ Aucun compte ni token Bambu : seulement l'IP et le code d'accès affichés sur l
 
 Configuration : variables d'environnement (fichier /etc/fabstock-bridge.env via systemd)
     BAMBU_SERIAL_1, BAMBU_NAME_1, BAMBU_IP_1, BAMBU_ACCESS_CODE_1   (puis _2, _3…)
-    SUPABASE_URL, SUPABASE_SERVICE_KEY
+    SUPABASE_URL, puis l'accès à Supabase :
+      SUPABASE_BRIDGE_EMAIL, SUPABASE_BRIDGE_PASSWORD, SUPABASE_ANON_KEY   compte du pont, accès limité (conseillé)
+      ou SUPABASE_SERVICE_KEY                                            clé service_role, accès complet
     POLL_S=30           demande de statut complet à chaque imprimante
     STALE_S=90          sans message depuis ce délai → imprimante OFFLINE
     HEARTBEAT_S=60      ré-écriture minimale même sans changement
@@ -1040,6 +1042,84 @@ def format_filaments(entries: list[dict]) -> str | None:
 
 # ─── Supabase ─────────────────────────────────────────────────────────────────
 
+class AccountSession(requests.Session):
+    """Session Supabase du compte du pont (accès limité, voir la migration 20261203120000_bridge_account.sql) :
+    connexion par adresse et mot de passe, session renouvelée 5 min avant son expiration (1 h), nouvelle
+    tentative après un refus pour jeton expiré. Après un échec de connexion, nouvel essai au plus une fois par
+    minute (limites de Supabase Auth)."""
+    RENEW_MARGIN_S = 300
+    RETRY_S = 60
+    EXPIRED = re.compile(r'jwt|"exp"|claim timestamp|token', re.I)
+
+    def __init__(self, url: str, anon_key: str, email: str, password: str,
+                 clock=time.monotonic, token_post=None):
+        super().__init__()
+        self.url, self.anon_key, self.email, self.password = url.rstrip("/"), anon_key, email, password
+        self.clock = clock
+        self.token_post = token_post or (lambda url, **kw: requests.post(url, **kw))
+        self.access_token: str | None = None
+        self.refresh_token: str | None = None
+        self.expires_at = self.retry_at = 0.0
+        self.last_error: requests.RequestException | None = None
+        self.lock = threading.Lock()
+        self.headers["apikey"] = anon_key
+
+    def _grant(self, grant: str, body: dict):
+        r = self.token_post(f"{self.url}/auth/v1/token?grant_type={grant}", json=body, timeout=15,
+                            headers={"apikey": self.anon_key, "Content-Type": "application/json"})
+        if r.status_code != 200:
+            try:
+                d = r.json()
+                detail = d.get("error_description") or d.get("msg") or d.get("message") or r.text
+            except ValueError:
+                detail = r.text
+            raise requests.HTTPError(f"connexion du compte du pont refusée ({r.status_code}) : {str(detail)[:200]}",
+                                     response=r)
+        d = r.json()
+        self.access_token = d["access_token"]
+        self.refresh_token = d.get("refresh_token") or self.refresh_token
+        self.expires_at = self.clock() + float(d.get("expires_in") or 3600)
+        self.headers["Authorization"] = f"Bearer {self.access_token}"
+
+    def ensure(self, force: bool = False):
+        """Jeton valable pour les requêtes à venir (connexion ou renouvellement si besoin)."""
+        with self.lock:
+            now = self.clock()
+            if not force and self.access_token and now < self.expires_at - self.RENEW_MARGIN_S:
+                return
+            if self.last_error is not None and now < self.retry_at:
+                raise self.last_error
+            try:
+                if self.refresh_token:
+                    try:
+                        self._grant("refresh_token", {"refresh_token": self.refresh_token})
+                        self._connected()
+                        return
+                    except requests.HTTPError:
+                        self.refresh_token = None   # session révoquée ou expirée : nouvelle connexion
+                self._grant("password", {"email": self.email, "password": self.password})
+                self._connected()
+            except requests.RequestException as e:
+                if self.last_error is None or str(e) != str(self.last_error):
+                    log(f"❌ Compte du pont : {e}")
+                self.last_error, self.retry_at = e, now + self.RETRY_S
+                raise
+
+    def _connected(self):
+        if self.last_error is not None:
+            log(f"🔐 Compte du pont de nouveau connecté ({self.email})")
+        self.last_error = None
+
+    def request(self, method, url, *args, **kwargs):
+        self.ensure()
+        r = super().request(method, url, *args, **kwargs)
+        # Jeton refusé (horloge du Pi décalée, session révoquée…) : une nouvelle tentative avec un jeton neuf
+        if r.status_code in (400, 401, 403) and self.EXPIRED.search(r.text or ""):
+            self.ensure(force=True)
+            r = super().request(method, url, *args, **kwargs)
+        return r
+
+
 class Supabase:
     print_jobs_table = True
     # Colonnes de printer_status ajoutées par une migration : ignorées tant qu'elle n'est pas appliquée
@@ -1060,15 +1140,15 @@ class Supabase:
                          PHOTOS_BUCKET: "20261104120000_print_jobs.sql (photos de fin d'impression non enregistrées"}
     BUCKET_RETRY_S = 3600
 
-    def __init__(self, url: str, key: str):
+    def __init__(self, url: str, key: str = "", session: requests.Session | None = None):
+        """Clé service_role (accès complet), ou `session` : AccountSession du compte du pont (accès limité)."""
         self.url = url.rstrip("/")
-        self.session = requests.Session()
-        self.session.headers.update({
-            "apikey": key,
-            "Authorization": f"Bearer {key}",
-            "Content-Type": "application/json",
-            "Prefer": "resolution=merge-duplicates,return=minimal",
-        })
+        self.session = session or requests.Session()
+        if session is None:
+            self.session.headers.update({"apikey": key, "Authorization": f"Bearer {key}"})
+        self.session.headers["Content-Type"] = "application/json"
+        self.mode = ("compte du pont (accès limité)" if isinstance(session, AccountSession)
+                     else "clé service_role (accès complet)")
         self.missing_columns: set[str] = set()
         self.missing_job_columns: set[str] = set()
         self.bucket_retry_at: dict[str, float] = {}   # stockage absent : nouvel essai une heure plus tard
@@ -1085,7 +1165,8 @@ class Supabase:
         stamp = datetime.now(timezone.utc).isoformat()
         rows = [{k: v for k, v in row.items() if k not in self.missing_columns} for row in rows]
         r = self.session.post(f"{self.url}/rest/v1/printer_status?on_conflict=serial",
-                              json=[{**row, "updated_at": stamp} for row in rows], timeout=15)
+                              json=[{**row, "updated_at": stamp} for row in rows], timeout=15,
+                              headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
         if r.status_code == 400:
             missing = next((c for c in self.OPTIONAL_COLUMNS
                             if c not in self.missing_columns and f"'{c}'" in r.text), None)
@@ -1101,7 +1182,9 @@ class Supabase:
         if not self.print_jobs_table:
             return
         row = {k: v for k, v in row.items() if k not in self.missing_job_columns}
-        r = self.session.post(f"{self.url}/rest/v1/print_jobs", json=row, timeout=15)
+        # Simple ajout (pas de fusion : le compte du pont n'a pas le droit de modifier l'archive)
+        r = self.session.post(f"{self.url}/rest/v1/print_jobs", json=row, timeout=15,
+                              headers={"Prefer": "return=minimal"})
         if r.status_code == 400:
             missing = next((c for c in self.OPTIONAL_JOB_COLUMNS
                             if c in row and c not in self.missing_job_columns and f"'{c}'" in r.text), None)
@@ -1193,7 +1276,8 @@ class Supabase:
     def update_command(self, command_id: int, status: str, error: str | None = None):
         r = self.session.patch(f"{self.url}/rest/v1/printer_commands?id=eq.{int(command_id)}",
                                json={"status": status, "error": error,
-                                     "done_at": datetime.now(timezone.utc).isoformat()}, timeout=10)
+                                     "done_at": datetime.now(timezone.utc).isoformat()}, timeout=10,
+                               headers={"Prefer": "return=minimal"})
         r.raise_for_status()
 
     def select_data(self, table: str) -> list[dict]:
@@ -1946,8 +2030,9 @@ def check(printers: list[dict], supabase: Supabase | None) -> bool:
     ok = True
     print("── Supabase (HTTPS)")
     if supabase is None:
-        print("   ❌ SUPABASE_URL / SUPABASE_SERVICE_KEY manquants"); ok = False
+        print("   ❌ SUPABASE_URL, et compte du pont ou SUPABASE_SERVICE_KEY, manquants"); ok = False
     else:
+        print(f"   {'🔐' if isinstance(supabase.session, AccountSession) else '⚠️ '} accès : {supabase.mode}")
         try:
             supabase.ping(); print(f"   ✅ {supabase.url} joignable, table printer_status accessible")
         except requests.RequestException as e:
@@ -2029,14 +2114,30 @@ def test_photo(printers: list[dict], out_dir: str = "/tmp") -> bool:
     return ok
 
 
+def make_supabase(env=os.environ) -> "Supabase | None":
+    """Accès à Supabase : compte du pont (SUPABASE_BRIDGE_EMAIL / _PASSWORD + SUPABASE_ANON_KEY, accès limité),
+    sinon clé service_role (SUPABASE_SERVICE_KEY, accès complet). None si rien n'est configuré."""
+    url = env.get("SUPABASE_URL", "").strip()
+    email, password, anon = (env.get(k, "").strip() for k in
+                             ("SUPABASE_BRIDGE_EMAIL", "SUPABASE_BRIDGE_PASSWORD", "SUPABASE_ANON_KEY"))
+    key = env.get("SUPABASE_SERVICE_KEY", "").strip()
+    if not url:
+        return None
+    if email or password:
+        if not (email and password and anon):
+            raise SystemExit("❌ Compte du pont incomplet : SUPABASE_BRIDGE_EMAIL, SUPABASE_BRIDGE_PASSWORD "
+                             "et SUPABASE_ANON_KEY sont requis ensemble dans /etc/fabstock-bridge.env")
+        return Supabase(url, session=AccountSession(url, anon, email, password))
+    return Supabase(url, key) if key else None
+
+
 def main():
     printers = load_printers()
-    url, key = os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SERVICE_KEY", "")
-    supabase = Supabase(url, key) if url and key else None
+    supabase = make_supabase()
 
     if "--test-email" in sys.argv:
         if supabase is None:
-            raise SystemExit("❌ SUPABASE_URL / SUPABASE_SERVICE_KEY manquants")
+            raise SystemExit("❌ Accès à Supabase non configuré (SUPABASE_URL et compte du pont ou clé service_role)")
         sys.exit(0 if test_email(supabase) else 1)
     if "--check" in sys.argv:
         sys.exit(0 if check(printers, supabase) else 1)
@@ -2051,6 +2152,8 @@ def main():
     notifier = Notifier(supabase)
     log(f"🚀 Pont FabStock démarré : {len(printers)} imprimante(s), statut toutes les {POLL_S} s, "
         f"notifications {'activées' if notifier.enabled else 'désactivées'}")
+    log(f"{'🔐' if isinstance(supabase.session, AccountSession) else '⚠️ '} Accès à Supabase : {supabase.mode}"
+        + ("" if isinstance(supabase.session, AccountSession) else " — préférer le compte du pont (README)"))
     run(printers, supabase, stop, notifier)
     log("👋 Arrêt du pont")
 

@@ -343,7 +343,7 @@ class OptionalColumns(unittest.TestCase):
             def raise_for_status(self): pass
         sb = b.Supabase("http://x", "k")
         sent, replies = [], [R(400, "Could not find the 'light' column of 'printer_status' in the schema cache"), R(201)]
-        sb.session.post = lambda url, json, timeout: (sent.append(json), replies.pop(0))[1]
+        sb.session.post = lambda url, json, timeout, headers=None: (sent.append(json), replies.pop(0))[1]
         sb.upsert([{"serial": "A", "job_name": "x", "light": "on"}])
         self.assertIn("light", sent[0][0])
         self.assertNotIn("light", sent[1][0])
@@ -533,7 +533,7 @@ class FilamentsColumn(unittest.TestCase):
             def raise_for_status(self): pass
         sb = b.Supabase("http://x", "k")
         sent, replies = [], [R(400, "Could not find the 'filaments' column of 'print_jobs' in the schema cache"), R(201)]
-        sb.session.post = lambda url, json, timeout: (sent.append(json), replies.pop(0))[1]
+        sb.session.post = lambda url, json, timeout, headers=None: (sent.append(json), replies.pop(0))[1]
         sb.archive_print({"job_name": "roue", "filaments": [], "filament_g": 3})
         self.assertNotIn("filaments", sent[1])
         self.assertEqual(sent[1]["filament_g"], 3)
@@ -892,12 +892,12 @@ class ThumbnailStorage(unittest.TestCase):
     def test_colonne_job_meta_absente(self):
         sb = b.Supabase("http://x", "k")
         sent, replies = [], [self.R(400, "Could not find the 'job_meta' column of 'print_jobs' in the schema cache"), self.R(201)]
-        sb.session.post = lambda url, json, timeout: (sent.append(json), replies.pop(0))[1]
+        sb.session.post = lambda url, json, timeout, headers=None: (sent.append(json), replies.pop(0))[1]
         sb.archive_print({"job_name": "roue", "filaments": [], "job_meta": {"thumb": "x"}})
         self.assertNotIn("job_meta", sent[1])
         self.assertIn("filaments", sent[1])
         sent2, replies = [], [self.R(400, "Could not find the 'job_meta' column of 'printer_status'"), self.R(201)]
-        sb.session.post = lambda url, json, timeout: (sent2.append(json), replies.pop(0))[1]
+        sb.session.post = lambda url, json, timeout, headers=None: (sent2.append(json), replies.pop(0))[1]
         sb.upsert([{"serial": "A", "job_meta": None, "ams": None}])
         self.assertNotIn("job_meta", sent2[1][0])
         self.assertIn("ams", sent2[1][0])
@@ -1317,6 +1317,152 @@ class StoppedPrint(unittest.TestCase):
             f.write(blob); f.seek(0)
             c = b.read_3mf(f, None)
         self.assertEqual((c["gcode"]["count"], c["filaments"][0]["used_g"]), (10, 30.0))
+
+
+# ─── Compte du pont (accès limité) ────────────────────────────────────────────
+
+class Resp:
+    def __init__(self, code, body=None, text=None):
+        self.status_code, self._body = code, body
+        self.text = text if text is not None else __import__("json").dumps(body or {})
+        self.ok = code < 300
+    def json(self):
+        if self._body is None:
+            raise ValueError("pas de JSON")
+        return self._body
+    def raise_for_status(self):
+        if not self.ok:
+            raise b.requests.HTTPError(self.text, response=self)
+
+
+def token(n, expires=3600):
+    return {"access_token": f"jeton{n}", "refresh_token": f"renouvellement{n}", "expires_in": expires}
+
+
+class Clock:
+    def __init__(self): self.t = 1000.0
+    def __call__(self): return self.t
+
+
+def account(replies):
+    """Session du compte du pont avec Supabase Auth imité : `replies` = réponses successives."""
+    clock, grants = Clock(), []
+    def post(url, json, timeout, headers):
+        grants.append((url.split("grant_type=")[1], dict(json), headers["apikey"]))
+        r = replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    return b.AccountSession("https://x.supabase.co/", "cle-publique", "pont@fabstock.invalid", "secret",
+                            clock=clock, token_post=post), clock, grants
+
+
+class BridgeAccount(unittest.TestCase):
+    def setUp(self):
+        self.logs = []
+        self.old_log, b.log = b.log, self.logs.append
+
+    def tearDown(self):
+        b.log = self.old_log
+
+    def test_connexion_puis_meme_jeton(self):
+        s, clock, grants = account([Resp(200, token(1))])
+        s.ensure()
+        self.assertEqual(grants, [("password", {"email": "pont@fabstock.invalid", "password": "secret"}, "cle-publique")])
+        self.assertEqual((s.headers["Authorization"], s.headers["apikey"]), ("Bearer jeton1", "cle-publique"))
+        clock.t += 3000                                       # 50 min : encore valable
+        s.ensure()
+        self.assertEqual(len(grants), 1)
+
+    def test_renouvellement_avant_expiration(self):
+        s, clock, grants = account([Resp(200, token(1)), Resp(200, token(2))])
+        s.ensure()
+        clock.t += 3301                                       # moins de 5 min avant l'expiration
+        s.ensure()
+        self.assertEqual(grants[1][:2], ("refresh_token", {"refresh_token": "renouvellement1"}))
+        self.assertEqual(s.headers["Authorization"], "Bearer jeton2")
+
+    def test_session_revoquee_nouvelle_connexion(self):
+        s, clock, grants = account([Resp(200, token(1)), Resp(400, {"error_description": "Invalid Refresh Token"}),
+                                    Resp(200, token(3))])
+        s.ensure()
+        clock.t += 3400
+        s.ensure()
+        self.assertEqual([g[0] for g in grants], ["password", "refresh_token", "password"])
+        self.assertEqual(s.headers["Authorization"], "Bearer jeton3")
+
+    def test_mot_de_passe_refuse_pause_d_une_minute(self):
+        s, clock, grants = account([Resp(400, {"error": "invalid_grant", "error_description": "Invalid login credentials"}),
+                                    Resp(200, token(1))])
+        with self.assertRaises(b.requests.HTTPError) as e:
+            s.ensure()
+        self.assertIn("Invalid login credentials", str(e.exception))
+        clock.t += 30
+        with self.assertRaises(b.requests.HTTPError):
+            s.ensure()                                        # pas de nouvel essai avant une minute
+        self.assertEqual(len(grants), 1)
+        self.assertEqual(len([l for l in self.logs if "Compte du pont" in l]), 1)   # signalé une fois
+        clock.t += 31
+        s.ensure()
+        self.assertEqual(len(grants), 2)
+        self.assertTrue(any("de nouveau connecté" in l for l in self.logs))
+
+    def test_reseau_coupe_pendant_la_connexion(self):
+        s, clock, grants = account([b.requests.ConnectionError("pare-feu"), Resp(200, token(1))])
+        with self.assertRaises(b.requests.ConnectionError):
+            s.ensure()
+        clock.t += 61
+        s.ensure()
+        self.assertEqual(s.headers["Authorization"], "Bearer jeton1")
+
+    def test_jeton_refuse_nouvelle_tentative(self):
+        s, clock, grants = account([Resp(200, token(1)), Resp(200, token(2))])
+        sent = []
+        replies = [Resp(401, {"code": "PGRST303", "message": "JWT expired"}), Resp(201)]
+        def fake(self_, method, url, *a, **kw):
+            sent.append(self_.headers["Authorization"])
+            return replies.pop(0)
+        old, b.requests.Session.request = b.requests.Session.request, fake
+        try:
+            r = s.post("https://x.supabase.co/rest/v1/printer_status", json=[])
+        finally:
+            b.requests.Session.request = old
+        self.assertEqual((r.status_code, sent), (201, ["Bearer jeton1", "Bearer jeton2"]))
+
+    def test_refus_de_securite_sans_nouvelle_tentative(self):
+        s, clock, grants = account([Resp(200, token(1))])
+        replies = [Resp(403, {"code": "42501", "message": "new row violates row-level security policy"})]
+        old, b.requests.Session.request = b.requests.Session.request, lambda self_, m, u, *a, **kw: replies.pop(0)
+        try:
+            self.assertEqual(s.get("https://x.supabase.co/rest/v1/inventory").status_code, 403)
+        finally:
+            b.requests.Session.request = old
+        self.assertEqual(len(grants), 1)                      # pas de reconnexion pour un refus de droits
+
+    def test_choix_du_mode(self):
+        env = {"SUPABASE_URL": "https://x.supabase.co", "SUPABASE_SERVICE_KEY": "service"}
+        sb = b.make_supabase(env)
+        self.assertEqual((sb.mode, sb.session.headers["Authorization"]), ("clé service_role (accès complet)", "Bearer service"))
+        sb = b.make_supabase({**env, "SUPABASE_BRIDGE_EMAIL": "pont@x", "SUPABASE_BRIDGE_PASSWORD": "p",
+                              "SUPABASE_ANON_KEY": "publique"})
+        self.assertIsInstance(sb.session, b.AccountSession)  # le compte du pont prime sur la clé
+        self.assertEqual((sb.mode, sb.session.headers["apikey"]), ("compte du pont (accès limité)", "publique"))
+        with self.assertRaises(SystemExit):
+            b.make_supabase({**env, "SUPABASE_BRIDGE_EMAIL": "pont@x"})   # incomplet
+        self.assertIsNone(b.make_supabase({"SUPABASE_SERVICE_KEY": "service"}))
+
+    def test_fusion_reservee_au_statut(self):
+        sb = b.Supabase("http://x", "k")
+        self.assertNotIn("Prefer", sb.session.headers)
+        sent = []
+        sb.session.post = lambda url, json, timeout, headers=None: (sent.append((url.split("/rest/v1/")[1], headers)), Resp(201))[1]
+        sb.session.patch = lambda url, json, timeout, headers=None: (sent.append(("patch", headers)), Resp(204))[1]
+        sb.upsert([{"serial": "A"}])
+        sb.archive_print({"job_name": "roue"})
+        sb.update_command(4, "done")
+        self.assertEqual(sent, [("printer_status?on_conflict=serial", {"Prefer": "resolution=merge-duplicates,return=minimal"}),
+                                ("print_jobs", {"Prefer": "return=minimal"}),
+                                ("patch", {"Prefer": "return=minimal"})])
 
 
 if __name__ == "__main__":

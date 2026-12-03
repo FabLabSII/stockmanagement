@@ -59,6 +59,29 @@ fichiers du dossier `~/stockmanagement` : la mise à jour automatique s'arrêter
 l'erreur de `git pull` et la liste des fichiers modifiés). Une installation interrompue (coupure réseau…)
 est refaite au passage suivant ; les paquets Debian déjà présents ne sont pas re-téléchargés.
 
+### Compte du pont (accès limité)
+
+Le pont n'a pas besoin de la clé `service_role` (accès complet à la base) : il se connecte avec un **compte
+dédié** dont les droits se limitent à son travail (migration `20261203120000_bridge_account.sql`) — écrire le
+statut des imprimantes, archiver les impressions, déposer vignettes et photos, lire et clore les commandes,
+lire les codes d'accès, l'équipe, les machines et les réservations. Tout le reste lui est refusé (inventaire,
+prêts, maintenance, journal, suppressions, autres stockages). Indispensable quand le réseau déchiffre le HTTPS
+(pare-feu du lycée) : seul ce compte limité y passe.
+
+1. Supabase → **Authentication** → **Users** → **Add user** → *Create new user* : adresse
+   `pont@fabstock.invalid` (jamais utilisée pour écrire : aucun mail n'est envoyé), mot de passe long
+   (`openssl rand -base64 24`), **Auto Confirm User** coché.
+2. SQL Editor : exécuter `supabase/migrations/20261203120000_bridge_account.sql`, puis
+   `select public.fabstock_mark_bridge('pont@fabstock.invalid');` → « Compte du pont : … ».
+3. Sur le Pi, dans `/etc/fabstock-bridge.env` : `SUPABASE_BRIDGE_EMAIL`, `SUPABASE_BRIDGE_PASSWORD`,
+   `SUPABASE_ANON_KEY` (clé publique du projet : *Project Settings → API Keys*, de préférence la clé
+   *publishable* `sb_publishable_…`), et **supprimer** la ligne `SUPABASE_SERVICE_KEY`.
+4. `sudo python3 /opt/fabstock-bridge/bambu_bridge.py --check --env /etc/fabstock-bridge.env` affiche
+   « 🔐 accès : compte du pont (accès limité) » ; puis `sudo systemctl restart fabstock-bridge`.
+
+Le pont renouvelle seul sa session (toutes les heures) ; un mot de passe refusé est signalé une fois dans le
+journal (`❌ Compte du pont : …`), avec un nouvel essai chaque minute.
+
 ### Accès du Pi à GitHub (dépôt privé)
 
 Le pare-feu du lycée coupe SSH, y compris sur le port 443 (`kex_exchange_identification: Connection closed`,
