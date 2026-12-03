@@ -6,6 +6,7 @@ const corsHeaders = {
 }
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions'
+const SUPERADMINS = ['amir.farid.feiz@gmail.com']
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
@@ -22,6 +23,16 @@ Deno.serve(async (req) => {
     )
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) throw new Error('Non autorisé')
+
+    // Réservé aux membres de l'équipe : un compte connecté hors de l'équipe (compte du pont, inscription
+    // inconnue…) ne peut pas utiliser l'IA (clé Groq du FabLab). Même contrôle que send-notification.
+    const email = user.email?.toLowerCase() ?? ''
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const { data: rows, error: teamError } = await admin.from('team').select('data')
+    if (teamError) throw new Error(`Lecture de l'équipe impossible : ${teamError.message}`)
+    const isMember = email !== '' && (SUPERADMINS.includes(email) ||
+      (rows ?? []).some((r: { data?: { email?: string } }) => r.data?.email?.toLowerCase() === email))
+    if (!isMember) throw new Error('Réservé aux membres de l\'équipe')
 
     const groqKey = Deno.env.get('GROQ_API_KEY')
     if (!groqKey) throw new Error('Clé API Groq manquante côté serveur')
