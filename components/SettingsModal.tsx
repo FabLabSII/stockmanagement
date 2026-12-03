@@ -34,10 +34,13 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, settings
             throw new Error("L'URL doit commencer par https://");
         }
         const client = createClient(formData.supabaseUrl, formData.supabaseKey);
-        // On essaie juste de lire une table (même si elle est vide)
+        // On essaie de lire une table : sans connexion, Supabase répond « accès refusé » (42501),
+        // ce qui prouve que l'adresse et la clé sont bonnes (les données sont réservées aux membres)
         const { error } = await client.from('inventory').select('id').limit(1);
-        if (error) throw error;
-        setTestStatus({type: 'success', message: "Connexion établie avec succès !"});
+        if (error && error.code !== '42501') throw error;
+        setTestStatus({type: 'success', message: error
+          ? "Connexion établie : Supabase répond, les données sont protégées (réservées aux membres connectés)."
+          : "Connexion établie avec succès !"});
     } catch (e: any) {
         let msg = e.message;
         if (msg === 'Failed to fetch') msg = "Lien impossible (URL invalide ou domaine bloqué)";

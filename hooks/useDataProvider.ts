@@ -84,8 +84,16 @@ export function useDataProvider() {
     }
   }, [settings.supabaseUrl, settings.supabaseKey]);
 
+  // Données effacées à la déconnexion : elles ne restent pas en mémoire
+  const clearData = useCallback(() => {
+    setItems([]); setMachines([]); setMaintenanceTickets([]); setTeamMembers([]); setLoans([]); setReservations([]);
+  }, []);
+
   const refreshData = useCallback(async () => {
     if (!supabase) return;
+    // Données réservées aux membres connectés (règles Supabase) : rien à charger avant la connexion
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) { setIsLoading(false); return; }
 
     setIsLoading(true);
     try {
@@ -140,9 +148,24 @@ export function useDataProvider() {
     }
   }, [supabase]);
 
+  // Chargement à l'ouverture s'il y a une session, puis à chaque connexion d'un autre compte ;
+  // effacement à la déconnexion. Un même compte (jeton renouvelé, onglet revenu…) ne recharge pas.
   useEffect(() => {
-    if (supabase) refreshData();
-  }, [supabase, refreshData]);
+    if (!supabase) return;
+    let loadedFor: string | null | undefined;   // compte dont les données sont chargées
+    const load = (uid: string | null) => {
+      if (uid === loadedFor) return;
+      loadedFor = uid;
+      if (uid) refreshData();
+      else { clearData(); setIsLoading(false); }
+    };
+    supabase.auth.getSession().then(({ data: { session } }) => load(session?.user?.id ?? null));
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      // Hors du rappel : appeler Supabase pendant le rappel bloquerait la session (supabase-js)
+      setTimeout(() => load(session?.user?.id ?? null), 0);
+    });
+    return () => subscription.unsubscribe();
+  }, [supabase, refreshData, clearData]);
 
   const updateSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
