@@ -21,7 +21,7 @@ const LIVE_CFG: Record<string, { label: string; dot: string; text: string }> = {
   FINISH:  { label: 'Libre',         dot: 'bg-emerald-400',              text: 'text-emerald-600' },
   RUNNING: { label: 'En impression', dot: 'bg-blue-400 animate-pulse',   text: 'text-blue-600'    },
   PAUSED:  { label: 'En pause',      dot: 'bg-amber-400',                text: 'text-amber-600'   },
-  FAILED:  { label: 'Erreur',        dot: 'bg-rose-400',                 text: 'text-rose-600'    },
+  FAILED:  { label: 'Libre',         dot: 'bg-emerald-400',              text: 'text-emerald-600' },   // dernière impression interrompue
   PREPARE: { label: 'Préparation',   dot: 'bg-violet-400 animate-pulse', text: 'text-violet-600'  },
   SLICING: { label: 'Préparation',   dot: 'bg-violet-400 animate-pulse', text: 'text-violet-600'  },
   INIT:    { label: 'Démarrage',     dot: 'bg-violet-400 animate-pulse', text: 'text-violet-600'  },

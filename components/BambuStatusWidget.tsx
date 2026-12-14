@@ -12,7 +12,8 @@ const STATE_CFG: Record<string, { label: string; dot: string; text: string; bg: 
   FINISH:  { label: 'Libre',          dot: 'bg-emerald-400',              text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-100' },
   RUNNING: { label: 'En impression',  dot: 'bg-blue-400 animate-pulse',   text: 'text-blue-700',    bg: 'bg-blue-50 border-blue-100'       },
   PAUSED:  { label: 'En pause',       dot: 'bg-amber-400',                text: 'text-amber-700',   bg: 'bg-amber-50 border-amber-100'     },
-  FAILED:  { label: 'Erreur',         dot: 'bg-rose-400',                 text: 'text-rose-700',    bg: 'bg-rose-50 border-rose-100'       },
+  // Dernière impression échouée ou arrêtée : l'imprimante garde cet état jusqu'à la suivante, mais elle est libre
+  FAILED:  { label: 'Libre',          dot: 'bg-emerald-400',              text: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-100' },
   PREPARE: { label: 'Préparation',    dot: 'bg-violet-400 animate-pulse', text: 'text-violet-700',  bg: 'bg-violet-50 border-violet-100'   },
   SLICING: { label: 'Préparation',    dot: 'bg-violet-400 animate-pulse', text: 'text-violet-700',  bg: 'bg-violet-50 border-violet-100'   },
   INIT:    { label: 'Démarrage',      dot: 'bg-violet-400 animate-pulse', text: 'text-violet-700',  bg: 'bg-violet-50 border-violet-100'   },
@@ -90,10 +91,11 @@ const BambuStatusWidget: React.FC<BambuStatusWidgetProps> = ({ supabase, onComma
                       <div className="min-w-0 flex-1">
                         <p
                           className={`text-[11px] flex items-center gap-1 truncate ${active ? 'text-slate-700 font-medium' : 'text-slate-400'}`}
-                          title={active ? 'Pièce en cours' : 'Dernière pièce imprimée'}
+                          title={active ? 'Pièce en cours' : p.state === 'FAILED' ? 'Dernière impression : échouée ou arrêtée (voir Activité machines)' : 'Dernière pièce imprimée'}
                         >
                           <Box className="w-3 h-3 shrink-0" />
                           <span className="truncate">{active ? '' : 'Dernière : '}{p.job_name}</span>
+                          {p.state === 'FAILED' && <span className="shrink-0 text-rose-500">· interrompue</span>}
                         </p>
                         {title && <p className="text-[10px] text-slate-500 truncate" title={`Modèle : ${title}`}>{title}</p>}
                         {objects && (
