@@ -18,17 +18,16 @@ et disponible en APK Android.
 
 ## Hébergement
 
-L'application est servie depuis **Firebase Hosting** (`fablabsii.web.app`), qui constitue le
-site principal. Un hébergement secondaire sur **GitHub Pages** est maintenu en parallèle et
-mis à jour automatiquement à chaque modification du code source.
+L'application est servie depuis **Firebase Hosting** (`fablabsii.web.app`). L'ancienne copie
+sur GitHub Pages a été abandonnée (décembre 2026).
 
 ---
 
 ## CI/CD
 
-Le code source est versionné sur **GitHub**. À chaque mise à jour de la branche principale,
-**GitHub Actions** déclenche automatiquement un build et déploie le résultat sur GitHub Pages.
-Le déploiement vers Firebase est effectué manuellement depuis le poste de développement.
+Le code source est versionné sur **GitHub** (dépôt privé). Le site est construit et déployé vers
+Firebase depuis le poste de développement. Le Raspberry Pi du FabLab récupère chaque nuit la
+dernière version du pont Bambu depuis GitHub (HTTPS, jeton en lecture seule).
 
 ---
 
@@ -103,7 +102,7 @@ l'ensemble de ces composants et leurs interactions.
 ```
 Développeur
     │
-    ├── git push ──► GitHub ──► GitHub Actions ──► GitHub Pages
+    ├── git push ──► GitHub ──► (chaque nuit) Raspberry Pi du FabLab (pont Bambu)
     │
     └── firebase deploy ──────────────────────────► Firebase Hosting
                                                           │

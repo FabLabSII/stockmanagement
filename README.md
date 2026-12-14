@@ -24,8 +24,7 @@ Application de gestion de stock et de parc machines pour le FabLab SII, dévelop
 | Notifications email | EmailJS (`@emailjs/browser`) |
 | IA | Groq API (Llama 3.3 70B) — free tier, sans facturation |
 | Build | Vite + TypeScript |
-| Hébergement principal | Firebase Hosting (`fablabsii.web.app`) |
-| Hébergement secondaire | GitHub Pages (`fablabsii.github.io/stockmanagement/`) |
+| Hébergement | Firebase Hosting (`fablabsii.web.app`) |
 
 ---
 
