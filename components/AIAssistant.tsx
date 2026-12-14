@@ -1,11 +1,11 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { InventoryItem, Machine, LoanRecord, Reservation, MaintenanceTicket } from '../types';
+import { InventoryItem, Machine, LoanRecord, Reservation, MaintenanceTicket, PrintJob, PrinterStatus } from '../types';
 import { getFabLabAdvice, ChatMessage } from '../services/groqService';
 import { Send, Bot, User, Loader2, Trash2 } from 'lucide-react';
 
-export const CHAT_WELCOME = "Bonjour ! Je suis l'assistant du FabLab. Je connais tout l'inventaire, les machines, les prêts et les réservations. Posez-moi n'importe quelle question !";
+export const CHAT_WELCOME = "Bonjour ! Je suis l'assistant du FabLab. Je connais tout l'inventaire, les machines, les imprimantes 3D et leurs impressions, les prêts et les réservations. Posez-moi n'importe quelle question !";
 
 export interface ChatUIMessage {
   role: 'user' | 'assistant';
@@ -19,13 +19,16 @@ interface AIAssistantProps {
   loans: LoanRecord[];
   reservations: Reservation[];
   maintenanceTickets: MaintenanceTicket[];
+  /** Impressions archivées et état en direct des imprimantes 3D (Activité machines) */
+  printJobs?: PrintJob[];
+  printers?: PrinterStatus[];
   supabase: SupabaseClient;
   messages: ChatUIMessage[];
   onMessagesChange: (msgs: ChatUIMessage[]) => void;
 }
 
 const AIAssistant: React.FC<AIAssistantProps> = ({
-  inventory, machines, loans, reservations, maintenanceTickets,
+  inventory, machines, loans, reservations, maintenanceTickets, printJobs = [], printers = [],
   supabase, messages, onMessagesChange,
 }) => {
   const [input, setInput] = useState('');
@@ -52,7 +55,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({
     setIsLoading(true);
 
     try {
-      const response = await getFabLabAdvice(userMsg.content, inventory, machines, loans, reservations, maintenanceTickets, supabase, history);
+      const response = await getFabLabAdvice(userMsg.content, inventory, machines, loans, reservations, maintenanceTickets, supabase, history, printJobs, printers);
       onMessagesChange([...messages, userMsg, { id: (Date.now() + 1).toString(), role: 'assistant', content: response }]);
     } catch {
       onMessagesChange([...messages, userMsg, { id: (Date.now() + 1).toString(), role: 'assistant', content: "Désolé, j'ai rencontré une erreur de connexion." }]);

@@ -446,7 +446,7 @@ const App: React.FC = () => {
             {currentView === 'maintenance' && <MaintenancePanel tickets={maintenanceTickets} machines={machines} teamMembers={teamMembers} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} currentUser={currentUser} />}
             {currentView === 'team' && <TeamList members={teamMembers} onAddMember={handleAddMember} onUpdateMember={handleUpdateMember} onDeleteMember={handleDeleteMember} onEditMember={setEditingMember} currentUser={currentUser} settings={settings} supabase={supabase} />}
             {currentView === 'scanner' && <ScannerView items={items} machines={machines} onNavigate={setCurrentView} />}
-            {currentView === 'assistant' && <AIAssistant inventory={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} supabase={supabase!} messages={chatMessages} onMessagesChange={setChatMessages} />}
+            {currentView === 'assistant' && <AIAssistant inventory={items} machines={machines} loans={loans} reservations={reservations} maintenanceTickets={maintenanceTickets} printJobs={printArchive.jobs} printers={livePrinterStatuses} supabase={supabase!} messages={chatMessages} onMessagesChange={setChatMessages} />}
         </div>
       </main>
       <AddItemModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} onAdd={handleAddItem} supabase={supabase!} />

@@ -1,5 +1,8 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { InventoryItem, Machine, LoanRecord, Reservation, MaintenanceTicket, Category, FabLabLocation } from '../types';
+import { InventoryItem, Machine, LoanRecord, Reservation, MaintenanceTicket, Category, FabLabLocation, PrintJob, PrinterStatus } from '../types';
+import { ACTIVE_PRINT_STATES } from './printerStatus';
+import { needsDeduction } from './filamentStock';
+import { modelTitle, objectsText } from './jobMeta';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -79,6 +82,65 @@ export const generateUsageGuide = async (
   };
 };
 
+const parisDate = (iso: string) => new Date(iso).toLocaleString('fr-FR', {
+  timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+});
+
+/** État en direct d'une imprimante, en clair pour l'assistant */
+const printerState = (p: PrinterStatus) => {
+  switch (p.state) {
+    case 'RUNNING': return `en impression (${p.percent} %${p.remaining_min > 0 ? `, environ ${p.remaining_min} min restantes` : ''})`;
+    case 'PAUSED': return 'en pause (impression suspendue)';
+    case 'PREPARE': case 'SLICING': case 'INIT': return 'préparation d\'une impression';
+    case 'IDLE': case 'FINISH': return 'libre';
+    case 'FAILED': return 'libre (dernière impression interrompue : échouée ou arrêtée)';
+    case 'OFFLINE': return 'hors ligne (pont du FabLab sans nouvelles)';
+    case 'AUTH_ERROR': return 'code d\'accès changé : un Admin doit le saisir (Machines)';
+    default: return p.state;
+  }
+};
+
+const RESULT_TEXT: Record<PrintJob['result'], string> = { finished: 'terminée', failed: 'échouée', cancelled: 'annulée' };
+
+/** Imprimantes 3D et impressions, en lignes de texte pour le contexte de l'assistant */
+export const printContext = (printJobs: PrintJob[], printers: PrinterStatus[], now = Date.now(), max = 20) => {
+  const printerLines = printers.map(p => {
+    const active = ACTIVE_PRINT_STATES.includes(p.state);
+    const objects = objectsText(p.job_meta);
+    const piece = p.job_name && p.state !== 'OFFLINE'
+      ? `, ${active ? 'pièce en cours' : 'dernière pièce'} : ${p.job_name}${objects ? ` (objets : ${objects})` : ''}` : '';
+    return `- ${p.name} — ${printerState(p)}${piece}`;
+  }).join('\n');
+
+  const sorted = [...printJobs].sort((a, b) => b.ended_at.localeCompare(a.ended_at));
+  const since = now - 7 * 24 * 3600 * 1000;
+  const week = sorted.filter(j => new Date(j.ended_at).getTime() >= since);
+  const toDeduct = sorted.filter(needsDeduction);
+  const summary = `Impressions archivées : ${sorted.length} au total ; ${week.length} ces 7 derniers jours`
+    + ` (dont ${week.filter(j => j.result === 'failed').length} échouée(s), ${week.filter(j => j.result === 'cancelled').length} annulée(s))`
+    + ` ; ${toDeduct.length} à déduire du stock${toDeduct.length ? ` (${toDeduct.slice(0, 5).map(j => j.job_name || 'sans nom').join(', ')})` : ''}.`;
+
+  const jobLines = sorted.slice(0, max).map(j => {
+    const min = j.started_at ? Math.max(0, Math.round((new Date(j.ended_at).getTime() - new Date(j.started_at).getTime()) / 60000)) : null;
+    const who = j.launched_by || j.reserved_by;
+    const objects = objectsText(j.job_meta);
+    const title = modelTitle(j.job_name, j.job_meta);
+    return '- ' + [
+      `${parisDate(j.ended_at)} | ${j.printer_name} | ${j.job_name || 'sans nom'}${title ? ` (modèle : ${title})` : ''} | ${RESULT_TEXT[j.result]}${min != null ? ` en ${min} min` : ''}`,
+      j.project && `projet : ${j.project}${j.class_name ? ` (${j.class_name})` : ''}`,
+      who && `lancée par ${who}${j.reservation_id ? ' (réservation)' : ''}`,
+      j.makers && `élèves : ${j.makers}`,
+      j.filament_g != null && `${String(j.filament_g).replace('.', ',')} g${j.material ? ` de ${j.material}` : ''}`,
+      objects && `objets : ${objects}`,
+      j.stock_deduction ? 'filament déduit du stock' : needsDeduction(j) ? 'filament à déduire du stock' : null,
+      j.photos?.length ? `${j.photos.length} photo(s)` : null,
+      j.notes && `remarques : ${j.notes.slice(0, 120)}`,
+    ].filter(Boolean).join(' ; ');
+  }).join('\n');
+
+  return { printerLines, summary, jobLines };
+};
+
 export const getFabLabAdvice = async (
   query: string,
   inventory: InventoryItem[],
@@ -87,7 +149,9 @@ export const getFabLabAdvice = async (
   reservations: Reservation[],
   maintenanceTickets: MaintenanceTicket[],
   supabase: SupabaseClient,
-  history: ChatMessage[] = []
+  history: ChatMessage[] = [],
+  printJobs: PrintJob[] = [],
+  printers: PrinterStatus[] = [],
 ): Promise<string> => {
   // Inventaire
   const inventoryLines = inventory
@@ -128,7 +192,7 @@ export const getFabLabAdvice = async (
   // Réservations en cours ou à venir
   const activeReservations = reservations.filter(r => r.status !== 'Terminée' && r.status !== 'Annulée');
   const reservationLines = activeReservations
-    .map(r => `- ${r.machineName} — ${r.reservedBy} (${r.reservedClass}), du ${r.dateStart.slice(0, 10)} au ${r.dateEnd.slice(0, 10)}, objet: ${r.purpose} [${r.status}]`)
+    .map(r => `- ${r.machineName} — ${r.reservedBy} (${r.reservedClass}), du ${r.dateStart.replace('T', ' à ')} au ${r.dateEnd.replace('T', ' à ')}, objet: ${r.purpose} [${r.status}]`)
     .join('\n');
 
   // Mouvements de stock — 20 plus récents (toutes dates confondues)
@@ -159,9 +223,12 @@ export const getFabLabAdvice = async (
     })
     .join('\n');
 
+  const prints = printContext(printJobs, printers);
   const context = [
     `=== INVENTAIRE ===\n${inventoryLines || 'Aucun article.'}`,
     `=== MACHINES ===\n${machineLines || 'Aucune machine.'}`,
+    `=== IMPRIMANTES 3D — ÉTAT EN DIRECT ===\n${prints.printerLines || 'Aucune donnée du pont du FabLab.'}`,
+    `=== IMPRESSIONS 3D RÉCENTES (Activité machines, 20 dernières) ===\n${prints.summary}\n${prints.jobLines || 'Aucune impression archivée.'}`,
     `=== HISTORIQUE DES MOUVEMENTS DE STOCK ===\n${movementLines || 'Aucun mouvement enregistré.'}`,
     `=== PRÊTS EN COURS ===\n${loanLines || 'Aucun prêt en cours.'}`,
     `=== RÉSERVATIONS EN COURS / À VENIR ===\n${reservationLines || 'Aucune réservation en cours ou à venir.'}`,
